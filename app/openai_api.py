@@ -10,6 +10,7 @@ Meant for the internal `portal` network (http://tendruhy:8000/v1) — it does no
 """
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -121,7 +122,7 @@ def speech(req: SpeechReq, authorization: str | None = Header(default=None)):
 # Twilio's <Play> fetches audio with a plain GET and no auth, so clips get a random, unguessable URL that expires.
 
 CLIP_TTL_S = 600
-_clips: dict[str, tuple[float, bytes]] = {}
+_clips: dict[str, tuple[float, "bytes | Future"]] = {}  # a Future = still being synthesized
 _clips_lock = threading.Lock()
 
 ANNOUNCE_SYSTEM = (
@@ -182,7 +183,7 @@ def _announce_text(user: str, req: AnnounceReq) -> str:
     return llm.generate(system, "\n\n".join(ctx), model=config.ANNOUNCE_MODEL, temperature=0.8, patient=False, timeout_s=10).strip()  # Gemini minimum; ANNOUNCE_BUDGET_S cuts it off
 
 
-def _store_clip(audio: bytes) -> str:
+def _store_clip(audio: "bytes | Future") -> str:
     cid = secrets.token_urlsafe(24)
     now = time.time()
     with _clips_lock:
@@ -211,10 +212,17 @@ def announce(req: AnnounceReq, authorization: str | None = Header(default=None))
         return {"text": "", "audio_url": None, "expires_in": 0}  # don't repeat what the caller already heard
     text = text or (req.event[:1].upper() + req.event[1:] + ".")  # never fail the announcement itself
     t1 = time.time()
-    audio, engine = tts.synthesize(text)
-    clip = _store_clip(audio)
-    print(f"  [announce] {req.mode}: text {t1 - t0:.1f}s, tts ({engine}) {time.time() - t1:.1f}s", flush=True)
-    return {"text": text, "audio_url": f"{config.PUBLIC_URL}/v1/clip/{clip}.wav", "expires_in": CLIP_TTL_S}
+    # First sentence now, the rest in the background: the caller hears the first clip while the rest renders
+    # (Hlas on the phone takes ~1 s per sentence). GET /clip waits for a clip that isn't ready yet.
+    first, rest = (re.split(r"(?<=[.!?…])\s+", text, maxsplit=1) + [""])[:2]
+    audio, engine = tts.synthesize(first)
+    urls = [f"{config.PUBLIC_URL}/v1/clip/{_store_clip(audio)}.wav"]
+    if rest.strip():
+        later = _announce_pool.submit(lambda: tts.synthesize(rest)[0])
+        urls.append(f"{config.PUBLIC_URL}/v1/clip/{_store_clip(later)}.wav")
+    print(f"  [announce] {req.mode}: text {t1 - t0:.1f}s, first clip ({engine}) {time.time() - t1:.1f}s, "
+          f"{len(urls)} clip(s)", flush=True)
+    return {"text": text, "audio_url": urls[0], "audio_urls": urls, "expires_in": CLIP_TTL_S}
 
 
 @router.get("/clip/{name}")
@@ -224,4 +232,10 @@ def clip(name: str):
         hit = _clips.get(name.removesuffix(".wav"))
     if not hit or hit[0] < time.time():
         raise HTTPException(404)
-    return Response(hit[1], media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    audio = hit[1]
+    if isinstance(audio, Future):
+        try:
+            audio = audio.result(timeout=20)
+        except Exception:
+            raise HTTPException(503)
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
