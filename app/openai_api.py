@@ -164,7 +164,7 @@ def _announce_text(user: str, req: AnnounceReq) -> str:
             pass  # slow or down: announce without it
     tone = memory.tone(user)[0]
     system = (ANNOUNCE_REMARK_SYSTEM if req.mode == "remark" else ANNOUNCE_SYSTEM) + (" " + TONE_RULES[tone] if tone in TONE_RULES else "")
-    return llm.generate(system, "\n\n".join(ctx), temperature=0.8, patient=False, timeout_s=10).strip()  # Gemini minimum; ANNOUNCE_BUDGET_S cuts it off
+    return llm.generate(system, "\n\n".join(ctx), model=config.ANNOUNCE_MODEL, temperature=0.8, patient=False, timeout_s=10).strip()  # Gemini minimum; ANNOUNCE_BUDGET_S cuts it off
 
 
 def _store_clip(audio: bytes) -> str:
