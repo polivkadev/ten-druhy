@@ -24,6 +24,11 @@ TTS_MODELS = [m for m in os.getenv("TTS_MODELS", "").split(",") if m]
 TTS_VOICE = os.getenv("TTS_VOICE", "Charon")
 TTS_STYLE = os.getenv("TTS_STYLE", "")
 
+# Hlas (Piper on the Redmi, ~1.7 s for two sentences) is tried before the local Piper; empty HLAS_URL skips it.
+HLAS_URL = os.getenv("HLAS_URL", "").rstrip("/")  # e.g. http://192.168.0.123:8900
+HLAS_TOKEN = os.getenv("HLAS_TOKEN", "")
+HLAS_TIMEOUT = float(os.getenv("HLAS_TIMEOUT", "6"))
+
 # Local Czech voice (Piper, CC0 dataset) after Gemini TTS runs out; empty PIPER_VOICE disables it.
 PIPER_VOICE = os.getenv("PIPER_VOICE", "cs_CZ-jirka-medium")
 PIPER_LENGTH_SCALE = float(os.getenv("PIPER_LENGTH_SCALE", "0.9"))  # <1 = faster

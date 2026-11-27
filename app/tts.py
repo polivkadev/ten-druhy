@@ -5,6 +5,7 @@ via TTS_MODELS (free tier is only 10 requests/day per model). The browser voice 
 """
 
 import io
+import json
 import re
 import threading
 import time
@@ -94,6 +95,16 @@ def _local(text: str) -> bytes:
     return buf.getvalue()
 
 
+def _hlas(text: str) -> bytes:
+    """Hlas on the Redmi (same Piper voice, OpenAI-style /v1/audio/speech); frees this container's CPU and RAM."""
+    req = urllib.request.Request(
+        config.HLAS_URL + "/v1/audio/speech",
+        data=json.dumps({"input": text, "response_format": "wav", "speed": 1 / config.PIPER_LENGTH_SCALE}).encode(),
+        headers={"Authorization": f"Bearer {config.HLAS_TOKEN}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=config.HLAS_TIMEOUT) as r:
+        return r.read()
+
+
 def synthesize(text: str) -> tuple[bytes, str]:
     """Returns (wav, engine)."""
     text = text.strip()[:1200]
@@ -110,6 +121,11 @@ def synthesize(text: str) -> tuple[bytes, str]:
             break
         except (errors.APIError, AttributeError, IndexError, TypeError) as e:
             print(f"  [tts] {model}: {str(e)[:80]}", flush=True)
+    if audio is None and config.HLAS_URL:
+        try:
+            audio, engine = _hlas(text), "hlas"
+        except Exception as e:  # phone offline or slow: fall back to the local Piper below
+            print(f"  [tts] hlas: {str(e)[:80]}", flush=True)
     if audio is None and config.PIPER_VOICE:
         audio, engine = _local(text), "piper"
     if audio is None:

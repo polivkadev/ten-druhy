@@ -64,7 +64,7 @@ curl http://tendruhy:8000/v1/audio/speech -H "Authorization: Bearer td_…" -H "
 ```
 - `POST /v1/chat/completions` – stream or not; `system` messages (e.g. Home Assistant's device list) are passed as extra
   context, the persona stays. Stateless: the client sends the history.
-- `GET /v1/models` → `ten-druhy`; `POST /v1/audio/speech` → WAV (Piper).
+- `GET /v1/models` → `ten-druhy`; `POST /v1/audio/speech` → WAV (Piper voice via [Hlas](https://github.com/polivkadev/hlas) on the Redmi when `HLAS_URL` is set, else the local Piper).
 - Home Assistant: any integration that accepts a custom OpenAI base URL (e.g. "Extended OpenAI Conversation") works.
 - n8n: "OpenAI" credentials with base URL `http://tendruhy:8000/v1`.
 
