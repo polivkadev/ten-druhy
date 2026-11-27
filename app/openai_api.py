@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from typing import Literal
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -149,10 +149,25 @@ ANNOUNCE_BUDGET_S = 5  # the Twilio leg waits 7.5 s after ~1 s for HA; TTS (Hlas
 _announce_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="announce")
 
 
-def _announce_text(user: str, req: AnnounceReq) -> str:
-    """His line: weather and calendar fetched in parallel, then one fast LLM call. Runs under a deadline."""
+CONTEXT_TTL_S = 600
+_context_cache: dict[str, tuple[float, Future, Future]] = {}  # user -> (fetched at, weather, calendar)
+
+
+def _context(user: str) -> tuple[Future, Future]:
+    """Weather and calendar, fetched in the background and reused for 10 min. A phone call's plain line warms this
+    up, so the remark a few seconds later doesn't wait ~1.6 s for the calendar."""
+    hit = _context_cache.get(user)
+    if hit and time.time() - hit[0] < CONTEXT_TTL_S and not (hit[1].done() and hit[1].exception()):
+        return hit[1], hit[2]
     weather = _announce_pool.submit(web.weather)
     cal = _announce_pool.submit(calendar_ics.prompt_block, user)
+    _context_cache[user] = (time.time(), weather, cal)
+    return weather, cal
+
+
+def _announce_text(user: str, req: AnnounceReq) -> str:
+    """His line: cached weather and calendar, then one fast LLM call. Runs under a deadline."""
+    weather, cal = _context(user)
     ctx = [f"Událost: {req.event}", f"Teď je: {now_line()}"]
     if req.context:
         ctx.append(f"Kontext od volající aplikace: {req.context}")
@@ -181,8 +196,11 @@ def _store_clip(audio: bytes) -> str:
 def announce(req: AnnounceReq, authorization: str | None = Header(default=None)):
     """Event → his line (text) + a short-lived public WAV URL for Twilio <Play> / speakers."""
     user = _auth(authorization)
+    t0 = time.time()
     text = ""
-    if req.mode != "plain":
+    if req.mode == "plain":
+        _context(user)  # warm up weather + calendar for the remark that usually follows
+    else:
         # Phone calls can't wait: his line gets ANNOUNCE_BUDGET_S, after that the plain event (or nothing) instead.
         job = _announce_pool.submit(_announce_text, user, req)
         try:
@@ -192,8 +210,10 @@ def announce(req: AnnounceReq, authorization: str | None = Header(default=None))
     if req.mode == "remark" and not text:
         return {"text": "", "audio_url": None, "expires_in": 0}  # don't repeat what the caller already heard
     text = text or (req.event[:1].upper() + req.event[1:] + ".")  # never fail the announcement itself
-    audio, _ = tts.synthesize(text)
+    t1 = time.time()
+    audio, engine = tts.synthesize(text)
     clip = _store_clip(audio)
+    print(f"  [announce] {req.mode}: text {t1 - t0:.1f}s, tts ({engine}) {time.time() - t1:.1f}s", flush=True)
     return {"text": text, "audio_url": f"{config.PUBLIC_URL}/v1/clip/{clip}.wav", "expires_in": CLIP_TTL_S}
 
 
