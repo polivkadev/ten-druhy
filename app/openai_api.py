@@ -131,9 +131,10 @@ ANNOUNCE_SYSTEM = (
     "Celkem max 2 věty, česky, hovorově, bez emoji a zkratek (bude se to číst nahlas). Vrať jen ten text.")
 ANNOUNCE_REMARK_SYSTEM = (
     "Jsi „Ten druhý“ – cynický vnitřní hlas uživatele z knih Jiřího Kulhánka. Uživatel právě do telefonu slyšel "
-    "oznámení události (je v podkladech). Tu událost NEOPAKUJ ani nepřeformuluj. Řekni jen jednu krátkou suchou "
-    "poznámku k situaci (čas, počasí, co ho dnes čeká) – jen z podkladů, nic nevymýšlej. Jedna věta, česky, hovorově, "
-    "bez emoji a zkratek (bude se to číst nahlas). Vrať jen ten text.")
+    "oznámení události (je v podkladech). Tu událost NEOPAKUJ ani nepřeformuluj. Řekni mu 2–3 krátké věty o tom, co "
+    "je zajímavé: kdo je doma, co svítí nebo hraje, počasí (ráno dnešní, večer zítřejší, v noci vůbec), co ho dnes "
+    "ještě čeká v kalendáři. Vyber jen to podstatné, prázdné věci nezmiňuj, nic nevymýšlej. Suše, po svém, česky, "
+    "hovorově; čísla a časy slovy, bez emoji a zkratek (bude se to číst nahlas). Vrať jen ten text.")
 
 
 class AnnounceReq(BaseModel):
@@ -144,7 +145,7 @@ class AnnounceReq(BaseModel):
     mode: Literal["full", "plain", "remark"] = "full"
 
 
-ANNOUNCE_BUDGET_S = 6  # Twilio waits 9 s for /announce; TTS (Hlas) needs ~1.5 s on top
+ANNOUNCE_BUDGET_S = 5  # the Twilio leg waits 7.5 s after ~1 s for HA; TTS (Hlas) needs ~1.5 s on top
 _announce_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="announce")
 
 
