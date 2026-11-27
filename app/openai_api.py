@@ -2,7 +2,7 @@
 
   POST /v1/chat/completions   (stream or not)   model: "ten-druhy"
   GET  /v1/models
-  POST /v1/audio/speech       -> WAV (Piper)
+  POST /v1/audio/speech       -> WAV (Piper via Hlas, else local)
 
 Auth: `Authorization: Bearer td_…` (keys created in the settings panel). The key decides the user, so memory,
 calendar, reminders and tone all apply. Stateless: the client sends the history; nothing is stored as a conversation.
@@ -14,6 +14,7 @@ import secrets
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -134,6 +135,28 @@ class AnnounceReq(BaseModel):
     context: str | None = None
 
 
+ANNOUNCE_BUDGET_S = 5  # Twilio kills a Function after 10 s; TTS (Hlas) needs ~1.5–2 s on top
+_announce_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="announce")
+
+
+def _announce_text(user: str, req: AnnounceReq) -> str:
+    """His line: weather and calendar fetched in parallel, then one fast LLM call. Runs under a deadline."""
+    weather = _announce_pool.submit(web.weather)
+    cal = _announce_pool.submit(calendar_ics.prompt_block, user)
+    ctx = [f"Událost: {req.event}", f"Teď je: {now_line()}"]
+    if req.context:
+        ctx.append(f"Kontext od volající aplikace: {req.context}")
+    for label, fut in (("Počasí:\n", weather), ("", cal)):
+        try:
+            if block := fut.result(timeout=2):
+                ctx.append(label + block)
+        except Exception:
+            pass  # slow or down: announce without it
+    tone = memory.tone(user)[0]
+    system = ANNOUNCE_SYSTEM + (" " + TONE_RULES[tone] if tone in TONE_RULES else "")
+    return llm.generate(system, "\n\n".join(ctx), temperature=0.8, patient=False, timeout_s=4).strip()
+
+
 def _store_clip(audio: bytes) -> str:
     cid = secrets.token_urlsafe(24)
     now = time.time()
@@ -148,23 +171,12 @@ def _store_clip(audio: bytes) -> str:
 def announce(req: AnnounceReq, authorization: str | None = Header(default=None)):
     """Event → his line (text) + a short-lived public WAV URL for Twilio <Play> / speakers."""
     user = _auth(authorization)
-    ctx = [f"Událost: {req.event}", f"Teď je: {now_line()}"]
-    if req.context:
-        ctx.append(f"Kontext od volající aplikace: {req.context}")
+    # Phone calls can't wait: his line gets ANNOUNCE_BUDGET_S, after that the plain event is spoken instead.
+    job = _announce_pool.submit(_announce_text, user, req)
     try:
-        ctx.append("Počasí:\n" + web.weather())
-    except Exception:
-        pass
-    try:
-        if cal := calendar_ics.prompt_block(user):
-            ctx.append(cal)
-    except Exception:
-        pass
-    tone = memory.tone(user)[0]
-    system = ANNOUNCE_SYSTEM + (" " + TONE_RULES[tone] if tone in TONE_RULES else "")
-    try:
-        text = llm.generate(system, "\n\n".join(ctx), temperature=0.8, patient=False).strip()
-    except Exception:
+        text = job.result(timeout=ANNOUNCE_BUDGET_S)
+    except Exception as e:
+        print(f"  [announce] {type(e).__name__}: plain event instead", flush=True)
         text = ""
     text = text or (req.event[:1].upper() + req.event[1:] + ".")  # never fail the announcement itself
     audio, _ = tts.synthesize(text)
