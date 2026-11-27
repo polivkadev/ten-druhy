@@ -74,5 +74,6 @@ public WAV link that expires in 10 minutes (Twilio's `<Play>` can't send our API
 ```json
 {"text": "Garážové dveře jsou otevřené. …", "audio_url": "https://druhy.ppolivka.com/v1/clip/<random>.wav", "expires_in": 600}
 ```
+`"mode"`: `full` (default), `plain` (just the event, no LLM, ~1.5 s) or `remark` (only his remark, for when the caller already heard the event; `audio_url` is `null` if he is too slow).
 Twilio: answer the call with `<Response><Play>{audio_url}</Play></Response>`. The first sentence always states the
 event plainly; the rest is a short remark from time, weather and today's calendar. Takes ~2–4 s.

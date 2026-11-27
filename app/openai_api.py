@@ -14,6 +14,7 @@ import secrets
 import threading
 import time
 import uuid
+from typing import Literal
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Header, HTTPException
@@ -128,14 +129,22 @@ ANNOUNCE_SYSTEM = (
     "událost. PRVNÍ věta musí tu událost jasně a srozumitelně říct (např. „Garážové dveře jsou otevřené.“). Pak "
     "nanejvýš jedna krátká suchá poznámka k situaci (čas, počasí, co ho dnes čeká) – jen z podkladů, nic nevymýšlej. "
     "Celkem max 2 věty, česky, hovorově, bez emoji a zkratek (bude se to číst nahlas). Vrať jen ten text.")
+ANNOUNCE_REMARK_SYSTEM = (
+    "Jsi „Ten druhý“ – cynický vnitřní hlas uživatele z knih Jiřího Kulhánka. Uživatel právě do telefonu slyšel "
+    "oznámení události (je v podkladech). Tu událost NEOPAKUJ ani nepřeformuluj. Řekni jen jednu krátkou suchou "
+    "poznámku k situaci (čas, počasí, co ho dnes čeká) – jen z podkladů, nic nevymýšlej. Jedna věta, česky, hovorově, "
+    "bez emoji a zkratek (bude se to číst nahlas). Vrať jen ten text.")
 
 
 class AnnounceReq(BaseModel):
     event: str
     context: str | None = None
+    # full: event + his remark (plain event if he's slow) | plain: just the event, no LLM (~1.5 s)
+    # remark: only his remark, the caller already heard the event; no audio if he's slow
+    mode: Literal["full", "plain", "remark"] = "full"
 
 
-ANNOUNCE_BUDGET_S = 5  # Twilio kills a Function after 10 s; TTS (Hlas) needs ~1.5–2 s on top
+ANNOUNCE_BUDGET_S = 6  # Twilio waits 9 s for /announce; TTS (Hlas) needs ~1.5 s on top
 _announce_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="announce")
 
 
@@ -153,7 +162,7 @@ def _announce_text(user: str, req: AnnounceReq) -> str:
         except Exception:
             pass  # slow or down: announce without it
     tone = memory.tone(user)[0]
-    system = ANNOUNCE_SYSTEM + (" " + TONE_RULES[tone] if tone in TONE_RULES else "")
+    system = (ANNOUNCE_REMARK_SYSTEM if req.mode == "remark" else ANNOUNCE_SYSTEM) + (" " + TONE_RULES[tone] if tone in TONE_RULES else "")
     return llm.generate(system, "\n\n".join(ctx), temperature=0.8, patient=False, timeout_s=10).strip()  # Gemini minimum; ANNOUNCE_BUDGET_S cuts it off
 
 
@@ -171,13 +180,16 @@ def _store_clip(audio: bytes) -> str:
 def announce(req: AnnounceReq, authorization: str | None = Header(default=None)):
     """Event → his line (text) + a short-lived public WAV URL for Twilio <Play> / speakers."""
     user = _auth(authorization)
-    # Phone calls can't wait: his line gets ANNOUNCE_BUDGET_S, after that the plain event is spoken instead.
-    job = _announce_pool.submit(_announce_text, user, req)
-    try:
-        text = job.result(timeout=ANNOUNCE_BUDGET_S)
-    except Exception as e:
-        print(f"  [announce] {type(e).__name__}: plain event instead", flush=True)
-        text = ""
+    text = ""
+    if req.mode != "plain":
+        # Phone calls can't wait: his line gets ANNOUNCE_BUDGET_S, after that the plain event (or nothing) instead.
+        job = _announce_pool.submit(_announce_text, user, req)
+        try:
+            text = job.result(timeout=ANNOUNCE_BUDGET_S)
+        except Exception as e:
+            print(f"  [announce] {type(e).__name__}: no remark", flush=True)
+    if req.mode == "remark" and not text:
+        return {"text": "", "audio_url": None, "expires_in": 0}  # don't repeat what the caller already heard
     text = text or (req.event[:1].upper() + req.event[1:] + ".")  # never fail the announcement itself
     audio, _ = tts.synthesize(text)
     clip = _store_clip(audio)
