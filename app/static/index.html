@@ -146,7 +146,6 @@
   <div><h1>Ten<span>,</span> druhý</h1><small>hlas, co ti radí, i když nechceš</small></div>
   <div class="actions">
     <button id="tts" class="hbtn" title="Číst odpovědi nahlas">🔈</button>
-    <button id="mem" class="hbtn" title="Paměť – co o tobě vím, sny, připomínky">🧠</button>
     <button id="hist" class="hbtn" title="Předchozí konverzace">🕘</button>
     <button id="cfg" class="hbtn" title="Nastavení">⚙</button>
     <button id="reset" class="hbtn" title="Nová konverzace (stará zůstane uložená)">✚</button>
@@ -184,22 +183,9 @@ function bubble(cls, text, imgSrc) {
   log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
 }
 
-// 👍/👎 under each of his replies; logged server-side for persona tuning.
-function addRating(el, id, rating) {
-  if (!id) return;
+// 🔊 under each of his replies: read it aloud.
+function addRating(el) {
   const bar = document.createElement('div'); bar.className = 'rate';
-  for (const [val, label, title] of [[1, '👍', 'Tohle sedí'], [-1, '👎', 'Tohle by Ten druhý neřekl']]) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = title;
-    if (rating === val) b.classList.add('on');
-    b.onclick = async () => {
-      const next = b.classList.contains('on') ? 0 : val;
-      bar.querySelectorAll('button').forEach(x => x.classList.remove('on'));
-      if (next) b.classList.add('on');
-      fetch('api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ message_id: id, rating: next }) }).catch(() => {});
-    };
-    bar.appendChild(b);
-  }
   const say = document.createElement('button'); say.type = 'button'; say.textContent = '🔊'; say.title = 'Přečíst nahlas';
   say.onclick = () => { unlockAudio(); speak(el.dataset.text || '', el); };
   bar.appendChild(say);
@@ -216,7 +202,7 @@ async function loadState() {
       log.innerHTML = '';
       for (const m of st.messages) {
         const el = bubble(m.role === 'user' ? 'me' : 'him', m.content, m.image ? 'api/images/' + m.image : null);
-        if (m.role === 'assistant') { el.dataset.text = m.content; addRating(el, m.id, m.rating); }
+        if (m.role === 'assistant') { el.dataset.text = m.content; addRating(el); }
       }
     }
   } catch (e) {}
@@ -294,7 +280,7 @@ async function keysRow() {
   cp.onclick = () => navigator.clipboard && navigator.clipboard.writeText(api).then(() => { cp.textContent = 'zkopírováno'; });
   head.append('Adresa (OpenAI-kompatibilní):', url, cp);
   const hint = document.createElement('small');
-  hint.textContent = 'Model „ten-druhy“, hlavička Authorization: Bearer <klíč>. Klíč patří tobě – platí tvoje paměť, kalendář a připomínky.';
+  hint.textContent = 'Model „ten-druhy“, hlavička Authorization: Bearer <klíč>. Chat jde do stejného mozku jako web a WhatsApp.';
   box.append(head, hint);
   for (const k of keys) {
     const r = document.createElement('div'); r.style.cssText = 'display:flex;gap:8px;align-items:center';
@@ -319,29 +305,6 @@ async function keysRow() {
   return box;
 }
 
-const TONES = [['full', 'naplno'], ['mild', 'mírně'], ['kid', 'pro děti']];
-function tonePicker(current, locked) {
-  const row = document.createElement('div'); row.className = 'share tone';
-  const label = document.createElement('span'); label.textContent = 'Jak se mnou mluvit:';
-  row.appendChild(label);
-  if (locked) {
-    const t = document.createElement('b'); t.textContent = (TONES.find(x => x[0] === current) || [, current])[1] + ' (nastavil správce)';
-    row.appendChild(t); return row;
-  }
-  const seg = document.createElement('div'); seg.className = 'seg';
-  for (const [val, name] of TONES) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = name;
-    if (val === (current || 'full')) b.classList.add('on');
-    b.onclick = async () => {
-      const r = await fetch('api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                              body: JSON.stringify({ tone: val }) }).catch(() => null);
-      if (r && r.ok) { seg.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); }
-    };
-    seg.appendChild(b);
-  }
-  row.appendChild(seg); return row;
-}
-
 async function pushToggle() {
   const row = document.createElement('label'); row.className = 'share';
   const cb = document.createElement('input'); cb.type = 'checkbox';
@@ -349,13 +312,13 @@ async function pushToggle() {
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (!supported) {
     cb.disabled = true;
-    txt.textContent = 'Ozývání se samo od sebe: tenhle prohlížeč neumí upozornění. (Na iPhonu jen v aplikaci přidané na plochu.)';
+    txt.textContent = 'Tenhle prohlížeč neumí upozornění. (Na iPhonu jen v aplikaci přidané na plochu.)';
     row.append(cb, txt); return row;
   }
   const reg = await navigator.serviceWorker.ready;
   const current = await reg.pushManager.getSubscription();
   cb.checked = !!current && Notification.permission === 'granted';
-  txt.textContent = 'Ozývej se sám – občas ti napíšu, když se něco děje (deploy, narozeniny…). Max jednou denně, 9–21 h.';
+  txt.textContent = 'Upozornění v prohlížeči, když se něco děje se serverem (disky, zálohy, kontejnery).';
   cb.onchange = async () => {
     try {
       if (cb.checked) {
@@ -378,188 +341,11 @@ async function pushToggle() {
   row.append(cb, txt); return row;
 }
 
-// ---- Memory screen (design: docs/MEMORY.md) ----
-const OPS = { add: '+ přidáno', update: '✎ upraveno', reinforce: '↑ posíleno', merge: '⇄ sloučeno', merged_away: '⇄ sloučeno do jiného',
-              archive: '↧ archivováno', decay: '↧ vybledlo', forget: '− zapomenuto', edit: '✎ ručně', confirm: '✓ potvrzeno',
-              reject: '✗ odmítnuto' };
-const KIND = { fact: '', inference: 'odhad', event: 'událost', preference: 'preference', routine: 'zvyk', goal: 'cíl', self: 'jeho' };
-let memTab = 'fakta', memCat = 'vše';
-
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e[k] = v; else if (v != null) e.setAttribute(k, v); }
   for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
-}
-const api = (url, method = 'GET', body) => fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {},
-                                                         body: body ? JSON.stringify(body) : undefined }).then(r => r.json());
-const dots = c => '●'.repeat(Math.round(c * 5)) + '○'.repeat(5 - Math.round(c * 5));
-
-async function openMemory(tab) {
-  if (tab) memTab = tab;
-  dtitle.textContent = 'Paměť';
-  drawer.classList.add('open', 'wide', 'xwide');
-  convs.innerHTML = '<p class="empty" style="margin-top:2em">…</p>';
-  let o;
-  try { o = await api('api/memory/overview'); } catch (e) { convs.innerHTML = '<p class="empty">Nejde načíst.</p>'; return; }
-  convs.innerHTML = '';
-  const tabs = el('div', { class: 'tabs' });
-  for (const [k, label] of [['profil', 'Profil'], ['fakta', 'Fakta'], ['lide', 'Lidé'], ['kronika', 'Kronika'], ['sny', 'Sny'],
-                            ['noc', 'Noc'], ['smycky', 'Smyčky']])
-    tabs.append(el('button', { type: 'button', class: k === memTab ? 'on' : '', onclick: () => openMemory(k) }, label));
-  const search = el('input', { class: 'msearch', placeholder: '🔍 hledat v paměti…' });
-  search.onkeydown = e => { if (e.key === 'Enter' && search.value.trim()) memSearch(search.value.trim(), body); };
-  const body = el('div', { class: 'mbody' });
-  convs.append(el('div', { class: 'mhead' }, tabs, search), body);
-  ({ profil: memProfile, fakta: memFacts, lide: memPeople, kronika: memChronicle, sny: memDreams, noc: memNight,
-     smycky: memLoops })[memTab](o, body);
-}
-
-function memProfile(o, body) {
-  const p = o.profile;
-  body.append(el('p', { class: 'hint' }, p ? 'Tohle o tobě vím v kostce. Přepisuju to každou noc (naposledy ' + when(p.updated) + '). Klidně oprav.'
-                                            : 'Profil napíšu po první noci (sen běží ve 4:00, nebo ho spusť v záložce Noc).'));
-  const ta = el('textarea', { class: 'mprofile', rows: 9 }); ta.value = p ? p.text : '';
-  const save = el('button', { class: 'hbtn', type: 'button', onclick: async () => {
-    await api('api/memory/profile', 'PUT', { text: ta.value }); save.textContent = 'uloženo ✓'; } }, 'uložit');
-  body.append(ta, save);
-  if (o.upcoming.length) {
-    body.append(el('h3', { class: 'sec' }, 'Blíží se'));
-    for (const f of o.upcoming) body.append(el('div', { class: 'mrow' }, el('b', {}, f.valid_until + ' '), f.text));
-  }
-  if (o.episodes.length) {
-    body.append(el('h3', { class: 'sec' }, 'Čerstvé postřehy (neutříděné, v noci je roztřídím)'));
-    for (const e of [...o.episodes].reverse()) body.append(el('div', { class: 'mrow small' }, el('small', {}, when(e.ts) + ' · '), e.text));
-  }
-}
-
-function factRow(f, refresh) {
-  const kind = KIND[f.kind] ? el('span', { class: 'fam' }, KIND[f.kind]) : null;
-  const meta = el('small', {}, `${f.category} · ${dots(f.confidence)} · ${f.evidence}×` + (f.valid_until ? ' · ' + f.valid_until : '')
-                                + (f.own ? '' : ' · od ' + f.user));
-  const text = el('span', { class: 'ftext' }, f.text);
-  const row = el('div', { class: 'mfact' + (f.kind === 'inference' ? ' inf' : '') }, el('div', { class: 't' }, kind, text, el('br'), meta));
-  if (!f.own) return row;
-  const acts = el('div', { class: 'facts' });
-  if (f.kind === 'inference') {
-    acts.append(el('button', { class: 'hbtn', type: 'button', title: 'Je to pravda',
-                               onclick: async () => { await api(`api/memory/facts/${f.id}/confirm`, 'POST'); refresh(); } }, '✓ pravda'),
-                el('button', { class: 'hbtn', type: 'button', title: 'Nesmysl – už to neodvozuj',
-                               onclick: async () => { await api(`api/memory/facts/${f.id}/reject`, 'POST'); row.remove(); } }, '✗ nesmysl'));
-  }
-  acts.append(
-    el('button', { class: 'hbtn' + (f.pinned ? ' on' : ''), type: 'button', title: f.pinned ? 'Připíchnuté – nikdy nezapomenu' : 'Připíchnout (nikdy nezapomenout)',
-                   onclick: async () => { await api(`api/memory/facts/${f.id}`, 'PATCH', { pinned: !f.pinned }); refresh(); } }, '📌'),
-    el('button', { class: 'hbtn', type: 'button', title: 'Upravit', onclick: () => {
-      const inp = el('textarea', { rows: 2, class: 'fedit' }); inp.value = f.text;
-      const ok = el('button', { class: 'hbtn', type: 'button', onclick: async () => {
-        await api(`api/memory/facts/${f.id}`, 'PATCH', { text: inp.value }); refresh(); } }, 'uložit');
-      text.replaceWith(el('span', {}, inp, ok)); } }, '✎'));
-  const del = el('button'); twoStep(del, '🗑', async () => { await api(`api/memory/facts/${f.id}`, 'DELETE'); row.remove(); });
-  acts.append(del); row.append(acts);
-  return row;
-}
-
-function memFacts(o, body) {
-  const cats = ['vše', 'odhady', ...o.categories.filter(c => o.facts.some(f => f.category === c))];
-  const bar = el('div', { class: 'chips' });
-  for (const c of cats) bar.append(el('button', { type: 'button', class: c === memCat ? 'on' : '', onclick: () => { memCat = c; openMemory(); } }, c));
-  body.append(bar);
-  const list = o.facts.filter(f => memCat === 'vše' || (memCat === 'odhady' ? f.kind === 'inference' : f.category === memCat));
-  if (!list.length) body.append(el('p', { class: 'empty' }, 'Nic. Musíš mi něco říct, chytráku.'));
-  for (const f of list) body.append(factRow(f, () => openMemory()));
-  const add = el('input', { class: 'msearch', placeholder: '+ přidat fakt („Nesnáší koriandr.“) a Enter' });
-  add.onkeydown = async e => { if (e.key === 'Enter' && add.value.trim().length > 1) { await api('api/memory/facts', 'POST', { text: add.value.trim() }); openMemory(); } };
-  body.append(add);
-  const arch = el('button', { class: 'hbtn', type: 'button', onclick: async () => {
-    const a = await api('api/memory/archive'); arch.replaceWith(el('h3', { class: 'sec' }, 'Archiv (minulé a vybledlé)'),
-      ...a.map(f => { const r = factRow({ ...f, own: true }, () => openMemory());
-                      r.querySelector('.facts').prepend(el('button', { class: 'hbtn', type: 'button', title: 'Vrátit mezi aktivní',
-                        onclick: async () => { await api(`api/memory/facts/${f.id}`, 'PATCH', { status: 'active' }); openMemory(); } }, '↥')); return r; })); } },
-    `archiv (${o.archived_count})`);
-  if (o.archived_count) body.append(arch);
-}
-
-async function memPeople(o, body) {
-  const ps = await api('api/memory/people');
-  if (!ps.length) { body.append(el('p', { class: 'empty' }, 'Lidi z tvýho života si poskládám v noci.')); return; }
-  for (const p of ps) body.append(el('div', { class: 'card' }, el('b', {}, p.name), el('small', {}, ' · ' + (p.relation || '')),
-                                     el('p', {}, p.summary || '')));
-}
-
-async function memChronicle(o, body) {
-  const cs = await api('api/memory/chronicle');
-  if (!cs.length) body.append(el('p', { class: 'hint' }, 'Kroniku píšu začátkem každého měsíce za ten předchozí.'));
-  for (const c of cs) body.append(el('div', { class: 'card' }, el('b', {}, c.month), el('p', {}, c.text)));
-}
-
-async function memDreams(o, body) {
-  const t = el('label', { class: 'share' }, el('input', { type: 'checkbox', ...(o.dreams_in_brief ? { checked: '' } : {}),
-    onchange: e => api('api/memory/settings', 'POST', { dreams_in_brief: e.target.checked }) }),
-    el('span', {}, 'Vyprávět sny v ranním přehledu'));
-  body.append(t);
-  const ds = (await api('api/memory/dreams')).filter(d => d.dream_text);
-  if (!ds.length) body.append(el('p', { class: 'empty' }, 'Zatím se mi nic nezdálo. Sním ve 4:00.'));
-  const nightOf = ts => new Date(ts.replace(' ', 'T') + 'Z').toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' });
-  for (const d of ds) body.append(el('div', { class: 'card' }, el('b', {}, 'Noc na ' + nightOf(d.ts)),
-    el('button', { class: 'hbtn', type: 'button', style: 'float:right', onclick: () => { unlockAudio(); speak(d.dream_text, null); } }, '🔊'),
-    el('p', {}, d.dream_text)));
-}
-
-async function memNight(o, body) {
-  const run = el('button', { class: 'hbtn', type: 'button', onclick: async () => {
-    const r = await api('api/memory/dream', 'POST'); run.textContent = r.started ? 'sním… (minuta, dvě)' : (r.reason || 'nejde');
-    if (r.started) setTimeout(() => openMemory('noc'), 60000); } }, '💤 snít teď');
-  body.append(el('p', { class: 'hint' }, 'Co jsem v noci přeskládal. Každou změnu můžeš vrátit. Sen běží sám ve 4:00. '), run);
-  const [ds, ch] = await Promise.all([api('api/memory/dreams'), api('api/memory/changes?limit=300')]);
-  const byDream = {};
-  for (const c of ch) (byDream[c.dream_id || 'ruční'] ||= []).push(c);
-  for (const d of ds) {
-    const items = byDream[d.id] || [];
-    const st = d.stats || {};
-    const night = new Date(d.ts.replace(' ', 'T') + 'Z');
-    body.append(el('h3', { class: 'sec' }, `Noc ${night.toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' })}, ${night.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })}` + (d.error ? ' – nepovedlo se' : ` · ${st.episodes || 0} postřehů → +${st.add || 0} ⇄${st.merge || 0} ↧${(st.archive || 0) + (st.decay || 0) + (st.expire || 0)} −${st.forget || 0}`)));
-    if (d.error) body.append(el('p', { class: 'err' }, d.error));
-    for (const c of items) body.append(changeRow(c));
-  }
-  if (byDream['ruční']) { body.append(el('h3', { class: 'sec' }, 'Ruční změny')); for (const c of byDream['ruční'].slice(0, 30)) body.append(changeRow(c)); }
-}
-
-function changeRow(c) {
-  const txt = c.op === 'add' || c.op === 'confirm' ? c.after : c.before && c.after && c.before !== c.after ? `${c.before} → ${c.after}` : (c.before || c.after);
-  const row = el('div', { class: 'mrow' + (c.undone ? ' undone' : '') }, el('small', {}, (OPS[c.op] || c.op) + ' '), txt || '',
-                 c.reason ? el('small', {}, ' – ' + c.reason) : null);
-  if (!c.undone) row.append(el('button', { class: 'hbtn', type: 'button', style: 'margin-left:8px', onclick: async () => {
-    const r = await api(`api/memory/undo/${c.id}`, 'POST'); if (r.ok) row.classList.add('undone'); } }, 'vrátit'));
-  return row;
-}
-
-async function memLoops(o, body) {
-  body.append(el('p', { class: 'hint' }, 'Na tohle se tě časem zeptám (smyčky si plánuju v noci).'));
-  for (const l of o.loops) {
-    const row = el('div', { class: 'mrow' }, el('small', {}, (l.kind === 'question' ? '❓ ' : '↻ ') + (l.due ? l.due + ' ' : '')), l.text);
-    row.append(el('button', { class: 'hbtn', type: 'button', style: 'margin-left:8px', onclick: () => {
-      drawer.classList.remove('open'); q.value = l.text.replace(/\?$/, '') + ' – zeptej se mě na to'; q.focus(); } }, 'zeptej se teď'),
-      el('button', { class: 'hbtn', type: 'button', onclick: async () => { await api(`api/memory/loops/${l.id}`, 'POST', { status: 'dismissed' }); row.remove(); } }, 'už ne'));
-    body.append(row);
-  }
-  if (!o.loops.length) body.append(el('p', { class: 'empty' }, 'Teď nic neřeším.'));
-  let rems = [];
-  try { rems = await api('api/reminders'); } catch (e) {}
-  body.append(el('h3', { class: 'sec' }, 'Připomínky'));
-  if (!rems.length) body.append(el('p', { class: 'hint' }, 'Žádné. Řekni mi „připomeň mi…“.'));
-  for (const r of rems) {
-    const row = el('div', { class: 'mrow' }, el('small', {}, r.when + ' '), r.text);
-    const del = el('button'); twoStep(del, 'zrušit', async () => { await fetch('api/reminders/' + r.id, { method: 'DELETE' }).catch(() => {}); row.remove(); });
-    row.append(del); body.append(row);
-  }
-}
-
-async function memSearch(q, body) {
-  body.innerHTML = '';
-  const hits = await api('api/memory/search?q=' + encodeURIComponent(q));
-  body.append(el('h3', { class: 'sec' }, `Hledám „${q}“ – ${hits.length} výsledků`));
-  for (const h of hits) body.append(el('div', { class: 'mrow' }, el('small', {}, h.type + (h.ts ? ' · ' + when(h.ts) : '') + ' '), h.text));
 }
 
 function section(title, ...rows) {
@@ -571,30 +357,17 @@ async function openSettings() {
   dtitle.textContent = 'Nastavení';
   drawer.classList.remove('xwide'); drawer.classList.add('open', 'wide');
   convs.innerHTML = '<p class="empty" style="margin-top:2em">…</p>';
-  let st = { share_family: false, items: [] };
-  try { st = await (await fetch('api/memories')).json(); } catch (e) {}
+  let st = {};
+  try { st = await (await fetch('api/settings')).json(); } catch (e) {}
   convs.innerHTML = '';
-  const share = document.createElement('label'); share.className = 'share';
-  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.share_family;
-  const txt = document.createElement('span');
-  txt.textContent = 'Sdílet rodinné věci (děti, partner, společné akce) s ostatními v rodině, kteří to mají taky zapnuté.';
-  cb.onchange = () => fetch('api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                              body: JSON.stringify({ share_family: cb.checked }) }).catch(() => {});
-  share.append(cb, txt);
-  section('Jak se mnou mluvit', tonePicker(st.tone, st.tone_locked));
+  convs.append(el('p', { class: 'hint', style: 'padding:12px 16px' },
+    'Mluvíš se stejným mozkem jako na WhatsAppu: pošta, kalendář, Drive, dům, tisk i vault. Co si má pamatovat, si píše do vaultu.'));
   section('Upozornění', await pushToggle());
-  section('Kalendář', calendarRow(st.calendar || {}));
-  section('Deník',
-    toggleRow('Ráno (7:00, o víkendu 9:00) ti řeknu, co tě dnes čeká a jaké bude počasí.', 'brief', st.brief),
-    dreamToggle(),
-    toggleRow('Večer (kolem 20:30) se zeptám, jak jsi přežil den. Co mi řekneš, si zapamatuju.', 'journal', st.journal),
-    toggleRow('V neděli večer ti shrnu týden a mrknu na ten příští.', 'weekly', st.weekly));
-  section('Rodina', share);
-  section('API (Home Assistant, n8n, skripty)', await keysRow());
+  section('Kalendář pro telefonní hlášení', calendarRow(st.calendar || {}));
+  section('API (Home Assistant, skripty)', await keysRow());
 }
 document.getElementById('cfg').onclick = openSettings;
 
-document.getElementById('mem').onclick = () => openMemory();
 
 async function openHistory() {
   dtitle.textContent = 'Na co jsme už mysleli';
@@ -756,25 +529,6 @@ if (Recognition) {
   };
 }
 
-// Memory is extracted in the background a few seconds after a reply; show what got saved.
-let memMark = 0;
-function watchMemory(el, conv, mark) {
-  let shown = new Set();
-  const check = async () => {
-    try {
-      const items = await (await fetch('api/memories/new?conversation_id=' + encodeURIComponent(conv) + '&after=' + mark)).json();
-      const fresh = items.filter(m => !shown.has(m.id));
-      if (!fresh.length) return;
-      fresh.forEach(m => shown.add(m.id));
-      let tag = el.querySelector('.mem');
-      if (!tag) { tag = document.createElement('span'); tag.className = 'mem'; tag.title = 'Otevřít paměť'; tag.style.cursor = 'pointer';
-                  tag.onclick = () => openMemory('profil'); el.appendChild(tag); }
-      tag.textContent = '🧠 všiml jsem si: ' + [...shown].map(id => items.find(m => m.id === id)?.text).filter(Boolean).join(' · ');
-    } catch (e) {}
-  };
-  [4000, 10000, 20000].forEach(ms => setTimeout(check, ms));  // extraction takes longer when models fall back
-}
-
 form.onsubmit = async e => {
   e.preventDefault();
   const text = q.value.trim(); if ((!text && !photo) || send.disabled) return;
@@ -799,8 +553,10 @@ form.onsubmit = async e => {
         const line = buf.slice(0, i); buf = buf.slice(i + 2);
         if (!line.startsWith('data: ')) continue;
         const ev = JSON.parse(line.slice(6));
-        if (ev.conversation_id) { cid = ev.conversation_id; memMark = ev.memory_mark || 0; }
+        if (ev.conversation_id) cid = ev.conversation_id;
         if (ev.t) { got += ev.t; him.textContent = got; log.scrollTop = log.scrollHeight; }
+        if (ev.status) { him.textContent = (got ? got + '\n' : '') + '⋯ ' + ev.status; log.scrollTop = log.scrollHeight; }
+        if ('replace' in ev) { got = ev.replace; him.textContent = got || '…'; log.scrollTop = log.scrollHeight; }
         if (ev.error) { const s = document.createElement('span'); s.className = 'err'; s.textContent = (got ? '\n' : '') + ev.error;
                         if (!got) him.textContent = ''; him.appendChild(s); }
         if (ev.done && ev.sources && ev.sources.length) { const s = document.createElement('span'); s.className = 'src';
@@ -814,7 +570,7 @@ form.onsubmit = async e => {
           });
           him.appendChild(s);
         }
-        if (ev.done) { him.dataset.text = got; addRating(him, ev.message_id, null); watchMemory(him, cid, memMark); if (speakReply) speak(got, him); }
+        if (ev.done) { him.dataset.text = got; addRating(him); if (speakReply) speak(got, him); }
       }
     }
   } catch (err) {

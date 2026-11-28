@@ -4,8 +4,10 @@
   GET  /v1/models
   POST /v1/audio/speech       -> WAV (Piper via Hlas, else local)
 
-Auth: `Authorization: Bearer td_…` (keys created in the settings panel). The key decides the user, so memory,
-calendar, reminders and tone all apply. Stateless: the client sends the history; nothing is stored as a conversation.
+Auth: `Authorization: Bearer td_…` (keys created in the settings panel). The key decides the user.
+Chat goes to the Claude agent (the same brain as the web chat and WhatsApp), one ongoing session per user
+("api-<user>"): only the last user message is sent, the agent keeps its own context. System messages from the
+client are passed along as context. Announcements stay on fast Gemini (a phone call can't wait for the agent).
 Meant for the internal `portal` network (http://tendruhy:8000/v1) — it does not go through Authelia.
 """
 
@@ -22,8 +24,8 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from app import apikeys, calendar_ics, config, llm, memory, tts, web
-from app.prompt import TONE_RULES, TZ, now_line
+from app import apikeys, brain, calendar_ics, config, llm, tts, web
+from app.prompt import now_line
 
 router = APIRouter(prefix="/v1")
 MODEL = "ten-druhy"
@@ -61,17 +63,17 @@ def models(authorization: str | None = Header(default=None)):
 
 @router.post("/chat/completions")
 def chat_completions(req: ChatReq, authorization: str | None = Header(default=None)):
-    from app.main import friendly_error, reply_stream  # shared pipeline (main imports this module)
-
     user = _auth(authorization)
+    if not brain.enabled(user):
+        raise HTTPException(403, {"error": {"message": "chat is only for the agent's users", "type": "invalid_request_error"}})
     system = "\n\n".join(_text(m.get("content")) for m in req.messages if m.get("role") in ("system", "developer"))
-    turns = [{"role": "assistant" if m["role"] == "assistant" else "user", "content": _text(m.get("content"))}
-             for m in req.messages if m.get("role") in ("user", "assistant") and _text(m.get("content"))]
+    turns = [m for m in req.messages if m.get("role") in ("user", "assistant") and _text(m.get("content"))]
     if not turns or turns[-1]["role"] != "user":
         raise HTTPException(400, {"error": {"message": "last message must be from the user", "type": "invalid_request_error"}})
-    message, prev = turns[-1]["content"], turns[:-1]
-    while prev and prev[0]["role"] != "user":
-        prev.pop(0)
+    message = _text(turns[-1]["content"])
+    if system:
+        message = f"[Context from the app calling you: {system[:4000]}]\n\n{message}"
+    chat = "api-" + re.sub(r"[^\w-]", "", user)[:40]
     rid, created = "chatcmpl-" + uuid.uuid4().hex[:24], int(time.time())
 
     def chunk(delta: dict, finish: str | None = None) -> str:
@@ -79,24 +81,25 @@ def chat_completions(req: ChatReq, authorization: str | None = Header(default=No
                                       "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]},
                                      ensure_ascii=False) + "\n\n"
 
-    if req.stream:
+    def final() -> str:
+        return next(v for k, v in brain.stream(chat, message, None, []) if k == "done")
+
+    if req.stream:  # the agent's in-between text isn't the answer, so the final text goes out in one piece
         def events():
             yield chunk({"role": "assistant"})
             try:
-                for kind, val in reply_stream(user, req.user or "", prev, message, client_context=system):
-                    if kind == "t":
-                        yield chunk({"content": val})
+                yield chunk({"content": final()})
             except Exception as e:
-                yield chunk({"content": f"[{friendly_error(e)}]"})
+                yield chunk({"content": f"[{str(e)[:200]}]"})
             yield chunk({}, "stop")
             yield "data: [DONE]\n\n"
 
         return StreamingResponse(events(), media_type="text/event-stream")
 
     try:
-        text = next(v["text"] for k, v in reply_stream(user, req.user or "", prev, message, client_context=system) if k == "done")
+        text = final()
     except Exception as e:
-        raise HTTPException(503, {"error": {"message": friendly_error(e), "type": "server_error"}})
+        raise HTTPException(503, {"error": {"message": str(e)[:200], "type": "server_error"}})
     return {"id": rid, "object": "chat.completion", "created": created, "model": MODEL,
             "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
@@ -178,8 +181,7 @@ def _announce_text(user: str, req: AnnounceReq) -> str:
                 ctx.append(label + block)
         except Exception:
             pass  # slow or down: announce without it
-    tone = memory.tone(user)[0]
-    system = (ANNOUNCE_REMARK_SYSTEM if req.mode == "remark" else ANNOUNCE_SYSTEM) + (" " + TONE_RULES[tone] if tone in TONE_RULES else "")
+    system = ANNOUNCE_REMARK_SYSTEM if req.mode == "remark" else ANNOUNCE_SYSTEM
     return llm.generate(system, "\n\n".join(ctx), model=config.ANNOUNCE_MODEL, temperature=0.8, patient=False, timeout_s=10).strip()  # Gemini minimum; ANNOUNCE_BUDGET_S cuts it off
 
 

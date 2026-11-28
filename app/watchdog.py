@@ -11,7 +11,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from app import config, llm, push, sessions, tools
+from app import config, llm, push, sessions
 from app.prompt import TZ
 
 TICK_S = 300
@@ -197,10 +197,6 @@ def summary() -> str:
         "certifikáty: " + ", ".join(f"{c['host']} {c.get('days_left', '?')} dní" for c in h.get("certs", [])),
     ]
     return "\n".join(lines)
-
-
-tools.register(tools.Tool("homelab_status", "stav jeho domácího serveru (disky, RAM, zálohy, kontejnery, aktualizace, "
-                                            "dostupnost). Args: {}", lambda user, args: summary(), allowed=is_admin))
 
 
 def _loop():

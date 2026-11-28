@@ -35,11 +35,9 @@ HLAS_TIMEOUT = float(os.getenv("HLAS_TIMEOUT", "6"))
 PIPER_VOICE = os.getenv("PIPER_VOICE", "cs_CZ-jirka-medium")
 PIPER_LENGTH_SCALE = float(os.getenv("PIPER_LENGTH_SCALE", "0.9"))  # <1 = faster
 
-# Web Push (reminders, rituals, watchdog). VAPID "sub" claim must be mailto: or https URL.
+# Web Push (homelab watchdog alerts). VAPID "sub" claim must be mailto: or https URL.
 PUSH_CONTACT = os.getenv("PUSH_CONTACT", "https://druhy.ppolivka.com")
 
-# Per-person tone pinned server-side, e.g. TONE_LOCK=elenka:kid,babicka:mild (Authelia usernames).
-TONE_LOCK = dict(p.split(":", 1) for p in os.getenv("TONE_LOCK", "").split(",") if ":" in p)
 
 # Shared secret Caddy adds as X-TD-Proxy; when set, only /v1 and /healthz work without it. Empty = off.
 PROXY_SECRET = os.getenv("TD_PROXY_SECRET", "")
@@ -47,13 +45,11 @@ PROXY_SECRET = os.getenv("TD_PROXY_SECRET", "")
 # Admins (Authelia usernames): homelab watchdog alerts + server tools.
 ADMIN_USERS = [u for u in os.getenv("ADMIN_USERS", "pavel").split(",") if u]
 
-# The nightly memory dream (Pro is 429 on the free tier → strongest Flash, it thinks by default).
-DREAM_MODEL = os.getenv("DREAM_MODEL", "gemini-3.8-flash")
 
 # Public base URL (links in announcements / audio clips for Twilio).
 PUBLIC_URL = os.getenv("PUBLIC_URL", "https://druhy.ppolivka.com").rstrip("/")
 
-# Home for weather questions without a place, and the morning brief.
+# Home for the weather in announcements.
 HOME_PLACE = os.getenv("HOME_PLACE", "Buštěhrad")
 
 QDRANT_URL = os.getenv("QDRANT_URL", "")  # empty -> embedded local Qdrant at data/qdrant
@@ -68,3 +64,10 @@ HOST_JSON = Path(os.getenv("HOST_JSON", SESSIONS_DB.parent / "host.json"))  # wr
 
 TOP_K = int(os.getenv("TOP_K", "6"))
 HISTORY_TOKENS = int(os.getenv("HISTORY_TOKENS", "8000"))
+
+# The Claude agent ("the brain", the WhatsApp bridge in ~/Projects/vault-agent on the host). Web chats of
+# BRAIN_USERS go to it instead of Gemini; everyone else stays on Gemini (the agent has Pavel's mail, Drive and home).
+# Empty AGENT_URL or BRAIN_USERS = off. The agent calls back into /v1/agent/* with an ordinary API key.
+AGENT_URL = os.getenv("AGENT_URL", "").rstrip("/")  # e.g. http://host.docker.internal:8790
+AGENT_TOKEN = os.getenv("AGENT_TOKEN", "")
+BRAIN_USERS = [u for u in os.getenv("BRAIN_USERS", "").split(",") if u]

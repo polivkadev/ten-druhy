@@ -8,7 +8,7 @@ import time
 import urllib.request
 from datetime import date, datetime, timedelta
 
-from app import memory, sessions, tools
+from app import sessions
 from app.prompt import DAYS, TZ
 
 CACHE_S = 600
@@ -17,7 +17,7 @@ _lock = threading.Lock()
 
 
 def _ensure_column():
-    memory._db()
+    sessions.db().execute("CREATE TABLE IF NOT EXISTS users (user TEXT PRIMARY KEY, share_family INTEGER NOT NULL DEFAULT 0)")
     if "ical_url" not in [r[1] for r in sessions.db().execute("PRAGMA table_info(users)")]:
         sessions.db().execute("ALTER TABLE users ADD COLUMN ical_url TEXT")
 
@@ -108,18 +108,3 @@ def status(user: str) -> dict:
         return {"connected": True, "next7": len(events(user, today, today + timedelta(days=7)))}
     except Exception as e:
         return {"connected": True, "error": str(e)[:120]}
-
-
-def _lookup(user: str, args: dict) -> str:
-    start = date.fromisoformat(str(args["from"])[:10])
-    end = date.fromisoformat(str(args.get("to") or args["from"])[:10]) + timedelta(days=1)
-    if (end - start).days > 62:
-        end = start + timedelta(days=62)
-    return summary(user, start, end) or "v tom období nic"
-
-
-tools.register(tools.Tool(
-    "calendar_lookup",
-    'podívat se do jeho kalendáře na jiné dny než dnes/zítra („co mám příští týden“, „kdy mám zubaře“). '
-    'Args: {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}',
-    _lookup, allowed=lambda user: bool(url(user))))
