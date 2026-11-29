@@ -1,5 +1,7 @@
 # Roadmap
 
+> **2026-11-29:** Ten druhý now runs on the Claude agent (vault-agent). Memory, dreams, the router, rituals, reminders and feedback were removed; items below about them are history. See README.
+
 Worked top to bottom; progress and sub-tasks are tracked in [GOALS.md](GOALS.md). Effort = rough build+deploy time. Constraints: Gemini free tier (embeddings 1000/day,
 per-model daily quotas), 2-core homelab box, identity comes from Authelia (`Remote-User` / `Remote-Name`).
 

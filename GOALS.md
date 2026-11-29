@@ -1,5 +1,7 @@
 # Goals
 
+> **2026-11-29:** Ten druhý now runs on the Claude agent (vault-agent). Memory, dreams, the router, rituals, reminders and feedback were removed; items below about them are history. See README.
+
 One goal per line, worked top to bottom. The goal being worked on gets its sub-tasks listed under it.
 Details and effort estimates: [ROADMAP.md](ROADMAP.md).
 

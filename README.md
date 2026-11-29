@@ -1,12 +1,20 @@
-# Ten, druhý — character chatbot
+# Ten, druhý — the face of Pavel's Claude agent
 
-Private, family-only Czech chatbot that talks as "Ten druhý" from Jiří Kulhánek's books.
+Private Czech web app that talks as "Ten druhý" from Jiří Kulhánek's books. Since 2026-11-29 it is a thin client over
+the Claude agent in [vault-agent](https://github.com/polivkadev/vault-agent) (the WhatsApp bridge on `lab`): the
+same brain, voice and tools on WhatsApp and here (vault, mail, calendar, Drive, home, printing). The agent's memory is
+the Obsidian vault; this app's own memory, nightly dreams, Gemini router and rituals were removed.
 
-Each request = **persona + real dialogue samples** + **lore bible** (stable prefix, implicitly cached by Gemini)
-+ **hybrid RAG** (Gemini dense embeddings + Czech-normalized sparse/BM25 in Qdrant, RRF fusion).
+How the pieces fit:
+- **Web chat** (`/api/chat`) → the bridge's `POST /web` (`AGENT_URL`, bearer `AGENT_TOKEN`), streamed back as SSE
+  (text, tool status, final text). Only `BRAIN_USERS` may chat. Conversations are kept here for the UI history.
+- **The agent calls back** with an ordinary API key: `GET /v1/agent/persona` (persona + dialogue samples, its character)
+  and `POST /v1/agent/lore` (hybrid RAG over the books + lore bible paragraphs) — on `127.0.0.1:8096` on the host.
+- **Still on Gemini**: `/v1/announce` (phone calls need ~1 s), conversation titles, the homelab watchdog text.
+- Book data: Gemini dense embeddings + Czech-normalized sparse/BM25 in Qdrant, RRF fusion (ingest below).
 
-LLM + embeddings: Gemini API free tier. Note: Google may use free-tier prompts (incl. book excerpts) for training.
-Switching providers only touches `app/llm.py` and `.env`.
+`.env` for the agent: `AGENT_URL=http://host.docker.internal:8790`, `AGENT_TOKEN=…` (= `web.token` in the bridge's
+config.json), `BRAIN_USERS=pavel`.
 
 ## Ingest (run on the Mac; books in `data/raw/`, never committed)
 ```sh
@@ -50,7 +58,7 @@ Backups: `/opt/tendruhy/data` and `/opt/tendruhy/.env` are in the nightly restic
 it is rebuilt from `vectors.jsonl` with `python -m ingest.embed --load`.
 
 ## OpenAI-compatible API (Home Assistant, n8n, scripts)
-Create a key in the app: **paměť → 🔑 API klíče**. The key decides the user (memory, calendar, reminders, tone apply).
+Create a key in the app: **⚙ → API**. The key decides the user.
 Base URL: `https://druhy.ppolivka.com/v1` from anywhere (Authelia bypasses `/v1`, the API key is the auth), or
 `http://tendruhy:8000/v1` inside the `portal` Docker network. Keys: settings panel, or on the server
 `docker compose exec tendruhy python -m app.apikeys list | create <user> <name> | revoke <id>`.
@@ -58,12 +66,12 @@ Everything else requires Caddy's `X-TD-Proxy` secret (`TD_PROXY_SECRET` in .env)
 
 ```sh
 curl http://tendruhy:8000/v1/chat/completions -H "Authorization: Bearer td_…" -H "Content-Type: application/json" \
-  -d '{"model":"ten-druhy","messages":[{"role":"user","content":"připomeň mi v 18 vyvenčit psa"}]}'
+  -d '{"model":"ten-druhy","messages":[{"role":"user","content":"co mám zítra v kalendáři?"}]}'
 curl http://tendruhy:8000/v1/audio/speech -H "Authorization: Bearer td_…" -H "Content-Type: application/json" \
   -d '{"model":"piper","input":"Tak co, přežili jsme to?"}' -o out.wav
 ```
-- `POST /v1/chat/completions` – stream or not; `system` messages (e.g. Home Assistant's device list) are passed as extra
-  context, the persona stays. Stateless: the client sends the history.
+- `POST /v1/chat/completions` – goes to the Claude agent (one ongoing session per user, `api-<user>`; only the last
+  user message is sent). `system` messages are passed as context. Takes 8–30 s, so it doesn't suit voice assistants.
 - `GET /v1/models` → `ten-druhy`; `POST /v1/audio/speech` → WAV (Piper voice via [Hlas](https://github.com/polivkadev/hlas) on the Redmi when `HLAS_URL` is set, else the local Piper).
 - Home Assistant: any integration that accepts a custom OpenAI base URL (e.g. "Extended OpenAI Conversation") works.
 - n8n: "OpenAI" credentials with base URL `http://tendruhy:8000/v1`.
