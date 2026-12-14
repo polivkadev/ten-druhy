@@ -1,4 +1,4 @@
-// tendruhy.polivka.dev: static pages (assets) + recording uploads for the wake word.
+// druhy.polivka.dev: static pages (assets) + recording uploads for the wake word.
 // POST /api/recordings  multipart: take-1.wav … take-N.wav (16 kHz mono 16-bit WAV, ≤ 4 s),
 // consent=yes, voice, age, distance, lang. Stored privately in R2 for training only.
 
@@ -65,6 +65,10 @@ async function upload(req: Request, env: Env): Promise<Response> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (url.hostname === "tendruhy.polivka.dev") {
+      url.hostname = "druhy.polivka.dev";
+      return Response.redirect(url.toString(), 301);
+    }
     if (url.pathname === "/api/recordings") {
       if (req.method !== "POST") return json({ error: "method" }, 405);
       return upload(req, env);

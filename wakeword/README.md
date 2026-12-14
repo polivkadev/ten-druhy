@@ -29,7 +29,7 @@ micro_wake_word:
 
 On recordings it never saw during training, it woke on all of them (29 of 29, from both speakers and from across the room). On a set of similar-sounding Czech phrases, it wrongly accepts about 11 % at the default cutoff (0.97). In a deliberately noisy test (TV, music, people talking) that's about two false wakes an hour. It knows only two real voices so far, so it is weakest for voices unlike them.
 
-**Help it get better:** record yourself saying "Hej Druhý" at [tendruhy.polivka.dev](https://tendruhy.polivka.dev/#record). The recordings are used only to train the next versions of this model; they are not published.
+**Help it get better:** record yourself saying "Hej Druhý" at [druhy.polivka.dev](https://druhy.polivka.dev/#record). The recordings are used only to train the next versions of this model; they are not published.
 
 ## Licence
 

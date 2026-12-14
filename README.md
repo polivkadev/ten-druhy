@@ -2,7 +2,7 @@
 
 **One brain for your home assistant.** Ten druhý ("the other one") is an open-source framework that sits between the ways you talk to your house (a voice speaker, WhatsApp, a web page, a phone call) and the AI models and tools that answer. Every request goes to one API; a router decides whether a fast model answers in a second or a slower, deeper agent takes over; and every part is a module you switch on, configure in a web UI, or replace with your own plugin.
 
-> **Status: early.** The design is written and the first pieces are being built. What you can use today: the **"Hej Druhý" wake word** ([`wakeword/`](wakeword/)) and the **Echo Dot setup guide** ([`docs/echo-dot.md`](docs/echo-dot.md)). Website: **[tendruhy.polivka.dev](https://tendruhy.polivka.dev)**.
+> **Status: early.** The design is written and the first pieces are being built. What you can use today: the **"Hej Druhý" wake word** ([`wakeword/`](wakeword/)) and the **Echo Dot setup guide** ([`docs/echo-dot.md`](docs/echo-dot.md)). Website: **[druhy.polivka.dev](https://druhy.polivka.dev)**.
 
 ## Ideas
 

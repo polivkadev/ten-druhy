@@ -2,7 +2,7 @@
   "type": "micro",
   "wake_word": "Hej Druhý",
   "author": "Pavel Polívka",
-  "website": "https://tendruhy.polivka.dev",
+  "website": "https://druhy.polivka.dev",
   "model": "hej_druhy.tflite",
   "trained_languages": ["cs"],
   "version": 2,
