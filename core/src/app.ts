@@ -11,10 +11,11 @@ import demoAi from "./modules/demo-ai.ts";
 import { anthropicModule, geminiModule, openaiModule } from "./modules/providers.ts";
 import homeAssistant from "./modules/home-assistant.ts";
 import notifications from "./modules/notifications.ts";
+import claudeCode from "./modules/claude-code.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode];
 
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
 

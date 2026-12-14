@@ -34,7 +34,20 @@ export type ChatMessage =
   | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
   | { role: "tool"; toolCallId: string; name: string; content: string };
 
+/** What agentic runtimes (e.g. Claude Code) get: the run's identity and a way to call Ten druhý's tools */
+export interface AgentRuntime {
+  sessionId: string;
+  agent: string;
+  channel: string;
+  lang: string;
+  user: User | null;
+  tools: ToolSpec[];
+  /** Runs a tool the way the engine does (allow list, confirmations, trace); returns the text for the model */
+  call(name: string, args: Record<string, unknown>): Promise<string>;
+}
+
 export interface ProviderRequest {
+  runtime?: AgentRuntime;
   model: string;
   system: string;
   messages: ChatMessage[];

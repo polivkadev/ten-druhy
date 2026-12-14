@@ -197,7 +197,12 @@ export class Engine {
     try {
       for (let step = 0; step < agent.maxSteps; step++) {
         const t0 = performance.now();
-        const res = await p.provider.chat({ model: agent.model, system, messages, tools: specs, temperature: agent.temperature, maxTokens: agent.maxTokens, signal: ac.signal }, p.config);
+        const ctx = { user, channel: input.channel, sessionId, lang };
+        const runtime = {
+          sessionId, agent: agent.id, channel: input.channel, lang, user, tools: specs.filter((x) => x.name !== "handoff"),
+          call: (name: string, args: Record<string, unknown>) => this.callTool({ id: newId(), name, args }, allowed, ctx, agent, steps, (c) => { confirmation = c; }),
+        };
+        const res = await p.provider.chat({ runtime, model: agent.model, system, messages, tools: specs, temperature: agent.temperature, maxTokens: agent.maxTokens, signal: ac.signal }, p.config);
         steps.push({ type: "model", agent: agent.id, provider: agent.provider, model: agent.model, ms: Math.round(performance.now() - t0), usage: res.usage, text: res.text, toolCalls: res.toolCalls });
         if (!res.toolCalls.length) {
           const answer = res.text.trim() || t(lang, "noAnswer");
