@@ -14,10 +14,11 @@ import notifications from "./modules/notifications.ts";
 import claudeCode from "./modules/claude-code.ts";
 import twilio from "./modules/twilio.ts";
 import whatsapp from "./modules/whatsapp.ts";
+import houseMap from "./modules/house-map.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, twilio, whatsapp];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, twilio, whatsapp, houseMap];
 
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
 
@@ -49,7 +50,7 @@ export const NEUTRAL: Persona = {
 /** First start: a setup that works out of the box. Demo mode, or real models when keys are in the environment. */
 export function seed(settings: Settings, demo: boolean) {
   const hasGemini = !!process.env.GEMINI_API_KEY, hasAnthropic = !!process.env.ANTHROPIC_API_KEY;
-  const enabled = ["clock", "notifications"];
+  const enabled = ["clock", "notifications", "house-map"];
   if (process.env.HA_URL && process.env.HA_TOKEN) enabled.push("home-assistant");
   if (demo || (!hasGemini && !hasAnthropic)) enabled.push("demo-house", "demo-ai");
   if (hasGemini) enabled.push("gemini");

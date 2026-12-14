@@ -128,11 +128,59 @@ export const openai: Provider = {
   },
 };
 
+// ---------- speech to text (for the house map's microphone) ----------
+
+const STT_PROMPT = `Transcribe the speech in the attached audio exactly as spoken, in the language it is spoken in (usually Czech or English). Never translate. Output only the transcript, with normal punctuation.
+Write only words clearly spoken by a person. If there is no clear speech (silence, noise, music, tapping, speech too faint or garbled), output exactly [none] and nothing else. Never guess or invent a command.`;
+
+const fold = (t: string) => t.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function similar(a: string, b: string) {
+  const x = fold(a), y = fold(b);
+  if (!x || !y) return x === y;
+  const grams = (s: string) => { const g = new Map<string, number>(); for (let i = 0; i < s.length - 1; i++) g.set(s.slice(i, i + 2), (g.get(s.slice(i, i + 2)) ?? 0) + 1); return g; };
+  const gx = grams(x), gy = grams(y); let common = 0;
+  for (const [k, v] of gx) common += Math.min(v, gy.get(k) ?? 0);
+  return (2 * common) / (Math.max(1, x.length - 1) + Math.max(1, y.length - 1)) >= 0.8;
+}
+
+/** Transcribes twice in parallel; returns "" unless both runs agree (made-up text differs between runs, real speech doesn't) */
+export async function transcribe(audio: ArrayBuffer, mime: string, config: Record<string, unknown>): Promise<{ text: string; runs: string[] }> {
+  const key = need(config, "apiKey", "Gemini");
+  const base = String(config.baseUrl || "https://generativelanguage.googleapis.com/v1beta");
+  const model = String(config.sttModel || "gemini-3.5-flash");
+  const data = Buffer.from(audio).toString("base64");
+  const once = async () => {
+    const d = await post(`${base}/models/${model}:generateContent`, { "x-goog-api-key": key }, {
+      contents: [{ parts: [{ text: STT_PROMPT }, { inline_data: { mime_type: mime, data } }] }],
+      generationConfig: { temperature: 0, thinkingConfig: { thinkingLevel: "low" } },
+    }, AbortSignal.timeout(15_000));
+    const t = (d.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+    return t.replace(/[\u200b-\u200f\u2060\ufeff]/g, "").replace("[none]", "").trim();
+  };
+  const runs = await Promise.all([once(), once()]);
+  return { text: similar(runs[0], runs[1]) ? runs[0] : "", runs };
+}
+
 export const geminiModule: Module = {
-  id: "gemini", name: "Gemini", description: "Google's Gemini models through the Gemini API.",
+  id: "gemini", name: "Gemini", description: "Google's Gemini models through the Gemini API. Also speech-to-text for the house map's microphone (POST /v1/stt).",
+  routes: [
+    { method: "GET", path: "//v1/stt", auth: "channel", handle: () => Response.json({ available: true }) },
+    {
+      method: "POST", path: "//v1/stt", auth: "channel",
+      async handle(req, ctx) {
+        const mime = (req.headers.get("content-type") ?? "audio/wav").split(";")[0];
+        if (!/^audio\//.test(mime)) return Response.json({ error: "send audio (e.g. audio/wav)" }, { status: 400 });
+        const buf = await req.arrayBuffer();
+        if (buf.byteLength > 4 * 1024 * 1024) return Response.json({ error: "audio too long" }, { status: 413 });
+        try { return Response.json(await transcribe(buf, mime, ctx.config)); }
+        catch (e) { return Response.json({ error: (e as Error).message }, { status: 502 }); }
+      },
+    },
+  ],
   settings: {
     apiKey: { label: "API key", type: "string", secret: true, env: "GEMINI_API_KEY" },
     thinkingLevel: { label: "Thinking level (minimal, low, medium, high; empty = model default)", type: "string", default: "" },
+    sttModel: { label: "Model for speech-to-text", type: "string", default: "gemini-3.5-flash" },
     baseUrl: { label: "API base URL", type: "string", default: "" },
   },
   providers: [gemini],
