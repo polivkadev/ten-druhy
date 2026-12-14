@@ -1,0 +1,18 @@
+{
+  "name": "@ten-druhy/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "start": "bun src/index.ts",
+    "demo": "TD_DEMO=1 bun src/index.ts",
+    "ask": "bun src/cli.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "1.2.17",
+    "typescript": "5.8.3"
+  }
+}

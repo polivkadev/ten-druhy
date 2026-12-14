@@ -1,0 +1,74 @@
+// Builds the app: database, settings, modules, engine. Used by the server, the CLI and the tests.
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { openDb, type DB } from "./db.ts";
+import { Settings } from "./settings.ts";
+import { Registry } from "./registry.ts";
+import { Engine } from "./engine.ts";
+import clock from "./modules/clock.ts";
+import demoHouse from "./modules/demo-house.ts";
+import demoAi from "./modules/demo-ai.ts";
+import { anthropicModule, geminiModule, openaiModule } from "./modules/providers.ts";
+import type { AgentConfig, Persona, Rule } from "./types.ts";
+
+export const VERSION = "0.1.0";
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule];
+
+export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
+
+export async function createApp(opts: { db?: string; plugins?: string; demo?: boolean } = {}): Promise<App> {
+  const path = opts.db ?? process.env.TD_DB ?? "data/ten-druhy.db";
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = openDb(path);
+  const settings = new Settings(db);
+  const registry = new Registry(settings);
+  for (const m of BUILTIN) registry.add(m);
+  const plugins = await registry.loadPlugins(opts.plugins ?? process.env.TD_PLUGINS_DIR);
+  if (!settings.get("seeded", false)) seed(settings, opts.demo ?? process.env.TD_DEMO === "1");
+  return { db, settings, registry, engine: new Engine(db, settings, registry), plugins };
+}
+
+export const NEUTRAL: Persona = {
+  id: "neutral",
+  name: "Neutral",
+  text: "You are a home assistant for a family. You are friendly, calm and brief. You state facts from tools exactly and never claim something was done unless a tool said so. If you can't do something, say so in one sentence.",
+  styles: {
+    voice: "Your reply is read aloud by a speaker. One or two short sentences, no lists, no markdown, no emoji, no links. Say numbers and times the way people say them.",
+    chat: "You're in a chat. Short paragraphs; simple lists are fine when they help.",
+    written: "This text is for other people or to keep: write it plainly and neutrally, without personality.",
+  },
+};
+
+/** First start: a setup that works out of the box. Demo mode, or real models when keys are in the environment. */
+export function seed(settings: Settings, demo: boolean) {
+  const hasGemini = !!process.env.GEMINI_API_KEY, hasAnthropic = !!process.env.ANTHROPIC_API_KEY;
+  const enabled = ["clock"];
+  if (demo || (!hasGemini && !hasAnthropic)) enabled.push("demo-house", "demo-ai");
+  if (hasGemini) enabled.push("gemini");
+  if (hasAnthropic) enabled.push("anthropic");
+  const fast: AgentConfig = {
+    id: "fast", name: "Fast", provider: hasGemini && !demo ? "gemini" : "demo", model: hasGemini && !demo ? "gemini-3.5-flash-lite" : "demo",
+    instructions: "You are the fast agent: answer quickly with your tools. For anything that needs notes, mail, documents or research, use the handoff tool.",
+    tools: ["*"], handoffTo: "deep", mode: "sync", memory: "session", maxSteps: 4, timeoutMs: 20_000, temperature: 0.4, maxTokens: 600,
+  };
+  const deep: AgentConfig = {
+    id: "deep", name: "Deep", provider: hasAnthropic && !demo ? "anthropic" : "demo", model: hasAnthropic && !demo ? "claude-sonnet-5-5" : "demo",
+    instructions: "You are the deep agent: take the time to do the task properly with your tools, then answer briefly.",
+    tools: ["*"], mode: "async", memory: "session", maxSteps: 10, timeoutMs: 180_000, maxTokens: 2000,
+  };
+  const rules: Rule[] = [{
+    id: "deep-topics", name: "Notes, mail and research go to the deep agent", enabled: true, agent: "deep",
+    match: { keywords: ["notes", "note", "remember", "research", "email", "poznámky", "poznámka", "zapamatuj si", "mail"] },
+  }];
+  settings.set("lang", "en");
+  settings.set("modules.enabled", enabled);
+  settings.set("personas", [NEUTRAL]);
+  settings.set("personas.default", "neutral");
+  settings.set("agents", [fast, deep]);
+  settings.set("rules", rules);
+  settings.set("router.defaultAgent", "fast");
+  settings.set("channels.voice", { style: "voice" });
+  settings.set("channels.chat", { style: "chat" });
+  settings.set("channels.cli", { style: "chat" });
+  settings.set("seeded", true);
+}

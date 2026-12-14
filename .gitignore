@@ -9,3 +9,6 @@ private/
 site/public/wakeword/
 site/public/index.html
 site/public/cs/
+data/
+plugins/
+core/data/

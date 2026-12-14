@@ -15,6 +15,16 @@
 - **A house map.** A live floor plan of your home with controls, presence and notifications, in more than one skin.
 - **Nothing is required.** Only WhatsApp + Claude? Only Home Assistant voice + Gemini? Only the map? All of these are valid setups. Your own configuration lives outside this repo, as a profile you can export.
 
+## Run it
+
+```sh
+cd core && bun install
+TD_DEMO=1 bun src/cli.ts "turn on the kitchen light"     # ask in-process: demo house + offline demo model
+TD_DEMO=1 bun src/index.ts                                # API on :8787; the first start prints an admin key
+```
+
+With `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` set on the first start, the fast and deep agents use real models. Docker: `docker compose up -d` (see `docker-compose.yml`). The API is described in [`docs/api.md`](docs/api.md).
+
 ## Roadmap
 
 1. Core: `/v1/turn`, users and keys, sessions, router, agents, traces, settings, demo mode.
@@ -30,6 +40,7 @@
 
 | Path | What |
 |---|---|
+| [`core/`](core/) | the API server: router, agents, tools, sessions, traces, settings |
 | [`docs/design.md`](docs/design.md) | the architecture |
 | [`docs/echo-dot.md`](docs/echo-dot.md) | turning an Echo Dot 2nd gen into a local voice satellite |
 | [`wakeword/`](wakeword/) | the "Hej Druhý" wake word model |

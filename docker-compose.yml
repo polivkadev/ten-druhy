@@ -1,0 +1,13 @@
+# docker compose up -d   →  http://localhost:8787  (admin key is printed in `docker compose logs`)
+services:
+  ten-druhy:
+    build: ./core
+    ports: ["8787:8787"]
+    environment:
+      TD_DEMO: "${TD_DEMO:-1}"              # 1 = demo house + offline demo model
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"  # optional: real fast agent
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"  # optional: real deep agent
+    volumes:
+      - ./data:/data          # database and admin-key.txt (your setup; never commit it)
+      - ./plugins:/plugins    # your own modules, one folder each
+    restart: unless-stopped
