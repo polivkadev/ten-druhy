@@ -33,3 +33,6 @@ jobs:
           echo "$ANSWER" | grep -q 'Hotovo'
           curl -sf localhost:8787/admin/ | grep -q 'Ten druhý'
           docker logs td
+      - name: container logs
+        if: failure()
+        run: docker logs td || true
