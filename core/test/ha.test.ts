@@ -20,6 +20,7 @@ beforeAll(() => {
     if (u.pathname === "/api/states") return Response.json(Object.values(states));
     if (u.pathname.startsWith("/api/states/")) return Response.json(states[decodeURIComponent(u.pathname.slice(12))] ?? null, { status: states[decodeURIComponent(u.pathname.slice(12))] ? 200 : 404 });
     if (u.pathname === "/api/template") return new Response(JSON.stringify([["kitchen", "Kuchyň", ["light.kitchen"]], ["office", "Pracovna", ["light.echo_ring"]]]));
+    if (u.pathname === "/api/services/script/weather" && u.search.includes("return_response")) return Response.json({ changed_states: [], service_response: { now: "cloudy", high: 7 } });
     if (u.pathname.startsWith("/api/services/")) {
       const body = await req.json() as any; calls.push({ path: u.pathname, body });
       if (u.pathname === "/api/services/light/turn_on" && states[body.entity_id]) states[body.entity_id].state = "on";
@@ -50,6 +51,15 @@ describe("home assistant tools", () => {
     const ok: any = await app.registry.runTool("ha_call", { domain: "light", service: "turn_on", entity_id: "light.kitchen" }, { user: null, channel: "t", sessionId: "s", lang: "en" });
     expect(ok).toEqual({ ok: true, entity_id: "light.kitchen", state: "on" });
     await expect(app.registry.runTool("ha_call", { domain: "lock", service: "unlock", entity_id: "lock.front" }, { user: null, channel: "t", sessionId: "s", lang: "en" })).rejects.toThrow("isn't allowed");
+  });
+});
+
+describe("info scripts", () => {
+  test("ha_info runs only listed scripts and returns their response", async () => {
+    app.settings.set("modules.home-assistant", { url: `http://localhost:${ha.port}`, token: "t", infoScripts: [{ entity: "script.weather", description: "forecast" }] });
+    const r: any = await app.registry.runTool("ha_info", { script: "script.weather" }, { user: null, channel: "t", sessionId: "s", lang: "en" });
+    expect(r).toEqual({ now: "cloudy", high: 7 });
+    await expect(app.registry.runTool("ha_info", { script: "script.other" }, { user: null, channel: "t", sessionId: "s", lang: "en" })).rejects.toThrow("isn't one of");
   });
 });
 

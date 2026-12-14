@@ -22,6 +22,11 @@ export class HaClient {
   states(): Promise<HaState[]> { return this.req("GET", "/api/states"); }
   state(id: string): Promise<HaState> { return this.req("GET", `/api/states/${encodeURIComponent(id)}`); }
   call(domain: string, service: string, data: Record<string, unknown>) { return this.req("POST", `/api/services/${domain}/${service}`, data); }
+  /** A service that returns data (scripts with a response, weather.get_forecasts, calendar.get_events) */
+  async callWithResponse(domain: string, service: string, data: Record<string, unknown>) {
+    const r = await this.req("POST", `/api/services/${domain}/${service}?return_response`, data);
+    return r?.service_response ?? r;
+  }
 
   /** entity → area name, from HA's template API (cached 5 minutes) */
   async areas(): Promise<{ byEntity: Map<string, string>; names: Map<string, string> }> {
@@ -74,8 +79,25 @@ const homeAssistant: Module = {
     domains: { label: "Domains the agents may control", type: "json", default: ["light", "switch", "cover", "fan", "media_player", "vacuum", "scene", "script", "climate", "input_boolean"] },
     allowEntities: { label: "Only these entities (empty = all in the allowed domains)", type: "json", default: [] },
     denyEntities: { label: "Never these entities", type: "json", default: [] },
+    infoScripts: { label: "Scripts that answer questions (read-only): [{\"entity\": \"script.weather\", \"description\": \"…\"}]", type: "json", default: [] },
   },
   tools: (config): Tool[] => [
+    ...((config.infoScripts as { entity: string; description?: string }[] | undefined)?.length ? [{
+      name: "ha_info",
+      description: "Ask Home Assistant for information through one of these read-only scripts (pass their fields in variables): "
+        + (config.infoScripts as { entity: string; description?: string }[]).map((x) => `${x.entity}: ${x.description ?? ""}`).join(" | "),
+      kind: "read" as const,
+      parameters: { type: "object", properties: {
+        script: { type: "string", enum: (config.infoScripts as { entity: string }[]).map((x) => x.entity) },
+        variables: { type: "object", description: "the script's fields, e.g. {start_in_days: 0, days: 1}" },
+      }, required: ["script"] },
+      async run(args: Record<string, unknown>) {
+        const list = (config.infoScripts as { entity: string }[]).map((x) => x.entity);
+        const entity = String(args.script);
+        if (!list.includes(entity)) throw new Error(`${entity} isn't one of the info scripts`);
+        return haClient(config).callWithResponse("script", entity.replace(/^script\./, ""), (args.variables as object) ?? {});
+      },
+    }] : []),
     {
       name: "ha_find",
       description: "Find Home Assistant entities by name, room (area) and/or domain, with their current state. Use before controlling or reporting on something.",
@@ -124,6 +146,11 @@ const homeAssistant: Module = {
         if (!allowed(config, entity)) throw new Error(`${entity} isn't allowed`);
         if (String(args.domain) !== entity.split(".")[0] && !["homeassistant"].includes(String(args.domain))) throw new Error("the service domain must match the entity");
         const data = { ...(typeof args.data === "object" && args.data ? args.data as object : {}), entity_id: entity };
+        if (entity.startsWith("script.") && String(args.domain) === "script") {
+          const id = entity.slice(7);
+          const response = await haClient(config).callWithResponse("script", id, (data as any).variables ?? {});
+          return { ok: true, entity_id: entity, response };
+        }
         await haClient(config).call(String(args.domain), String(args.service), data);
         const after = await haClient(config).state(entity).catch(() => null);
         return { ok: true, entity_id: entity, state: after?.state };
