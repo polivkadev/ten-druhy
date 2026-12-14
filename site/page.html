@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<link rel="alternate" hreflang="en" href="https://tendruhy.polivka.dev/">
+<link rel="alternate" hreflang="cs" href="https://tendruhy.polivka.dev/cs/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{home}}"><span class="mini-ring" aria-hidden="true"></span>Ten druhý</a>
+  <nav aria-label="{{nav_label}}">
+    <a href="#idea">{{nav_what}}</a>
+    <a href="#today">{{nav_today}}</a>
+    <a href="#record">{{nav_record}}</a>
+    <a href="#roadmap">{{nav_roadmap}}</a>
+    <a class="lang" href="{{switch_href}}" hreflang="{{switch_lang}}" lang="{{switch_lang}}">{{switch_label}}</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <div class="hero-text">
+    <p class="eyebrow">{{hero_eyebrow}}</p>
+    <h1>Ten druhý</h1>
+    <p class="sub">{{hero_sub}}</p>
+    <p class="status"><span class="pill">{{status_pill}}</span> {{hero_status}}</p>
+    <div class="ctas">
+      <a class="btn primary" href="#wakeword">{{cta_model}}</a>
+      <a class="btn" href="#record">{{cta_record}}</a>
+      <a class="btn ghost" href="https://github.com/polivkadev/ten-druhy">GitHub</a>
+    </div>
+  </div>
+  <div class="hero-ring" aria-hidden="true">
+    <div class="ring"></div>
+    <div class="ring-core"><span class="say">„Hej Druhý“</span><span class="hint">{{ring_hint}}</span></div>
+  </div>
+</section>
+
+<section id="idea" class="band">
+  <div class="sechead">
+    <p class="eyebrow">{{what_eyebrow}}</p>
+    <h2>{{what_title}}</h2>
+    <p class="lede">{{what_intro}}</p>
+  </div>
+  <div class="ideas">
+    <article><h3>{{i1_t}}</h3><p>{{i1_p}}</p></article>
+    <article><h3>{{i2_t}}</h3><p>{{i2_p}}</p></article>
+    <article><h3>{{i3_t}}</h3><p>{{i3_p}}</p></article>
+    <article><h3>{{i4_t}}</h3><p>{{i4_p}}</p></article>
+    <article><h3>{{i5_t}}</h3><p>{{i5_p}}</p></article>
+    <article><h3>{{i6_t}}</h3><p>{{i6_p}}</p></article>
+  </div>
+</section>
+
+<section class="band">
+  <div class="sechead">
+    <p class="eyebrow">{{flow_eyebrow}}</p>
+    <h2>{{flow_title}}</h2>
+    <p class="lede">{{flow_intro}}</p>
+  </div>
+  <ol class="flow">
+    <li><span class="where">{{f1_w}}</span><h3>{{f1_t}}</h3><p>{{f1_p}}</p></li>
+    <li><span class="where">{{f2_w}}</span><h3>{{f2_t}}</h3><p>{{f2_p}}</p></li>
+    <li><span class="where">{{f3_w}}</span><h3>{{f3_t}}</h3><p>{{f3_p}}</p></li>
+    <li><span class="where">{{f4_w}}</span><h3>{{f4_t}}</h3><p>{{f4_p}}</p></li>
+  </ol>
+  <p class="note">{{flow_deep}}</p>
+</section>
+
+<section id="today" class="band">
+  <div class="sechead">
+    <p class="eyebrow">{{today_eyebrow}}</p>
+    <h2>{{today_title}}</h2>
+    <p class="lede">{{today_intro}}</p>
+  </div>
+  <div class="two">
+    <article id="wakeword" class="panel">
+      <h3>{{ww_title}}</h3>
+      <p>{{ww_p}}</p>
+      <div class="downloads">
+        <a class="btn primary" href="/wakeword/hej_druhy.tflite" download>hej_druhy.tflite <span>62 KB</span></a>
+        <a class="btn" href="/wakeword/hej_druhy.json" download>hej_druhy.json</a>
+      </div>
+      <h4>{{ww_install_t}}</h4>
+      <p>{{ww_install_echo}}</p>
+      <pre><code>micro_wake_word:
+  models:
+    - model: https://tendruhy.polivka.dev/wakeword/hej_druhy.json</code></pre>
+      <p class="small">{{ww_stats}}</p>
+    </article>
+    <article class="panel">
+      <h3>{{echo_title}}</h3>
+      <p>{{echo_p}}</p>
+      <ol class="steps">{{echo_steps}}</ol>
+      <p><a href="https://github.com/polivkadev/ten-druhy/blob/main/docs/echo-dot.md">{{echo_more}}</a></p>
+    </article>
+  </div>
+</section>
+
+<section id="record" class="band">
+  <div class="sechead">
+    <p class="eyebrow">{{rec_eyebrow}}</p>
+    <h2>{{rec_title}}</h2>
+    <p class="lede">{{rec_intro}}</p>
+  </div>
+  <form id="rec" class="panel recorder" novalidate>
+    <ol class="rec-tips">{{rec_tips}}</ol>
+    <div class="fields">
+      <label for="voice">{{rec_voice}}
+        <select id="voice" name="voice">
+          <option value="man">{{v_man}}</option><option value="woman">{{v_woman}}</option>
+          <option value="boy">{{v_boy}}</option><option value="girl">{{v_girl}}</option>
+          <option value="other">{{v_other}}</option>
+        </select>
+      </label>
+      <label for="age">{{rec_age}}
+        <select id="age" name="age">
+          <option value="adult">{{a_adult}}</option><option value="15-17">{{a_teen}}</option><option value="under-15">{{a_child}}</option>
+        </select>
+      </label>
+      <label for="distance">{{rec_distance}}
+        <select id="distance" name="distance">
+          <option value="close">{{d_close}}</option><option value="room">{{d_room}}</option><option value="mixed">{{d_mixed}}</option>
+        </select>
+      </label>
+    </div>
+    <div class="recbar">
+      <button type="button" id="recbtn" class="btn primary big">{{rec_start}}</button>
+      <span id="recstate" class="recstate" aria-live="polite">{{rec_ready}}</span>
+    </div>
+    <ul id="takes" class="takes" aria-label="{{rec_takes}}"></ul>
+    <label class="check" for="consent"><input type="checkbox" id="consent"> <span>{{rec_consent}}</span></label>
+    <label class="check" for="parent" id="parentrow" hidden><input type="checkbox" id="parent"> <span>{{rec_parent}}</span></label>
+    <div class="recbar">
+      <button type="submit" id="sendbtn" class="btn" disabled>{{rec_send}}</button>
+      <span id="sendstate" class="recstate" aria-live="polite"></span>
+    </div>
+    <p class="small">{{rec_privacy}}</p>
+  </form>
+</section>
+
+<section id="roadmap" class="band">
+  <div class="sechead">
+    <p class="eyebrow">{{road_eyebrow}}</p>
+    <h2>{{road_title}}</h2>
+  </div>
+  <ul class="road">{{road_items}}</ul>
+</section>
+</main>
+
+<footer class="foot">
+  <p>{{foot}}</p>
+  <p class="small">{{foot_legal}}</p>
+</footer>
+<script>window.T = {{js_strings}};</script>
+<script src="/app.js" defer></script>
+</body>
+</html>

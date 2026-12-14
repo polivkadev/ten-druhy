@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+*.local
+# Private configuration (profiles, personas, plugins) never goes into this repo
+profiles/
+private/
+site/public/wakeword/
+site/public/index.html
+site/public/cs/
