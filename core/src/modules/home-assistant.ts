@@ -95,7 +95,7 @@ const homeAssistant: Module = {
         const list = (config.infoScripts as { entity: string }[]).map((x) => x.entity);
         const entity = String(args.script);
         if (!list.includes(entity)) throw new Error(`${entity} isn't one of the info scripts`);
-        return haClient(config).callWithResponse("script", entity.replace(/^script\./, ""), (args.variables as object) ?? {});
+        return haClient(config).callWithResponse("script", entity.replace(/^script\./, ""), (args.variables as Record<string, unknown>) ?? {});
       },
     }] : []),
     {
