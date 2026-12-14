@@ -4,7 +4,14 @@ import type { App } from "./app.ts";
 import { VERSION } from "./app.ts";
 import { createKey, listKeys, revokeKey, verifyKey, type Key } from "./auth.ts";
 import { route } from "./router.ts";
-import type { AgentConfig, Persona, Rule } from "./types.ts";
+import type { AgentConfig, Persona, Route, Rule } from "./types.ts";
+
+/** "/notifications/:kind" → regex + param names */
+function compile(path: string) {
+  const names: string[] = [];
+  const re = new RegExp("^" + path.replace(/\/:(\w+)/g, (_, n) => { names.push(n); return "/([^/]+)"; }) + "$");
+  return { re, names };
+}
 
 class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -56,6 +63,16 @@ function redacted(app: App) {
   return all;
 }
 
+/** plain: the event as is (instant) · remark: the announcer agent says it in character */
+export async function announce(app: App, a: { event: string; context?: string; mode: "plain" | "remark"; lang?: string; channel: string }) {
+  if (a.mode === "plain" || !app.settings.agent("announcer")) return { text: a.event, mode: "plain" as const };
+  const res = await app.engine.turn({
+    channel: a.channel, session: `announce-${Date.now()}`, lang: a.lang, agentOverride: "announcer",
+    text: `Announce this event to the people at home in one or two short spoken sentences, in ${a.lang === "cs" ? "Czech" : a.lang === "en" ? "English" : "the house language"}: ${a.event}${a.context ? `\nUseful context (use only if relevant): ${a.context}` : ""}`,
+  });
+  return res.status === "done" && res.answer ? { text: res.answer, mode: "remark" as const, turnId: res.turnId } : { text: a.event, mode: "plain" as const, turnId: res.turnId };
+}
+
 export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
   const { db, settings, registry, engine } = app;
 
@@ -74,6 +91,32 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     const m = req.method;
 
     if (p === "/health") return json({ ok: true, version: VERSION, modules: registry.enabled().map((x) => x.id) });
+
+    // module routes: /v1/m/<module>/… or the module's own absolute path ("//…")
+    for (const mod of registry.enabled()) {
+      for (const r of mod.routes ?? [] as Route[]) {
+        if (r.method !== m) continue;
+        const full = r.path.startsWith("//") ? r.path.slice(1) : `/v1/m/${mod.id}${r.path}`;
+        const { re, names } = compile(full);
+        const hit = p.match(re);
+        if (!hit) continue;
+        let k: Key | null = null;
+        if (r.auth !== "public") { k = auth(req); if (r.auth === "admin") admin(k); }
+        const params = Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(hit[i + 1])]));
+        return await r.handle(req, { params, config: registry.config(mod), key: k, app });
+      }
+    }
+
+    // web apps (admin UI and house map): static files from core/web/<app>/
+    if (p === "/") return Response.redirect(new URL("/admin/", req.url).toString(), 302);
+    const web = p.match(/^\/(admin|map)(\/.*)?$/);
+    if (web && m === "GET") {
+      const rest = web[2] ?? "/";
+      if (rest.includes("..")) throw new HttpError(404, "not found");
+      const file = Bun.file(new URL(`../web/${web[1]}${/\.[a-z0-9]+$/i.test(rest) ? rest : "/index.html"}`, import.meta.url));
+      if (await file.exists()) return new Response(file);
+      throw new HttpError(404, "not found");
+    }
     if (!p.startsWith("/v1/")) throw new HttpError(404, "not found");
     const key = auth(req);
 
@@ -87,6 +130,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       let res = await engine.turn({
         channel, text: b.text.trim(), user, session: typeof b.session === "string" ? b.session : undefined,
         lang: typeof b.lang === "string" ? b.lang : undefined, context: isObj(b.context) ? b.context : undefined,
+        callback: typeof b.callback === "string" && /^https?:\/\//.test(b.callback) ? b.callback : undefined,
       });
       // optional: wait for a pending answer (up to `wait` ms)
       const wait = Math.min(Number(b.wait) || 0, 120_000);
@@ -110,6 +154,14 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
         const { trace: _t, ...rest } = t; return json(rest);
       }
       return json(t);
+    }
+
+    // --- announcements: one spoken line for an event (automations, phone calls) ---
+    if (p === "/v1/announce" && m === "POST") {
+      const b = await body(req);
+      if (typeof b.event !== "string" || !b.event.trim()) throw new HttpError(400, "event is required");
+      return json(await announce(app, { event: b.event.trim(), context: typeof b.context === "string" ? b.context : undefined,
+        mode: b.mode === "plain" ? "plain" : "remark", lang: typeof b.lang === "string" ? b.lang : undefined, channel: key.channel ?? String(b.channel ?? "voice") }));
     }
 
     admin(key);

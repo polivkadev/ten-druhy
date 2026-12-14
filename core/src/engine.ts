@@ -18,6 +18,10 @@ export interface TurnInput {
   lang?: string;
   /** free-form facts from the channel, e.g. { room: "office" } */
   context?: Record<string, unknown>;
+  /** URL that gets late (async) answers for this turn, e.g. the Home Assistant integration's webhook */
+  callback?: string;
+  /** skip the router and use this agent (announcements, tests) */
+  agentOverride?: string;
 }
 
 export interface TurnResult {
@@ -63,8 +67,8 @@ export class Engine {
     this.db.query("INSERT INTO sessions (id, channel, user_id, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET updated = excluded.updated")
       .run(sessionId, input.channel, user?.id ?? null, now());
     const turnId = newId();
-    this.db.query("INSERT INTO turns (id, session_id, channel, user_id, text, status, created) VALUES (?, ?, ?, ?, ?, 'running', ?)")
-      .run(turnId, sessionId, input.channel, user?.id ?? null, input.text, now());
+    this.db.query("INSERT INTO turns (id, session_id, channel, user_id, text, status, created, callback, context) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)")
+      .run(turnId, sessionId, input.channel, user?.id ?? null, input.text, now(), input.callback ?? null, input.context ? JSON.stringify(input.context) : null);
     const started = performance.now();
     const steps: Step[] = [];
 
@@ -74,7 +78,9 @@ export class Engine {
       if (confirmed) return this.finish(turnId, sessionId, started, steps, confirmed);
 
       // 2. Route
-      const r = route(this.settings.rules(), this.settings.defaultAgent(), { channel: input.channel, user: user?.id ?? null, text: input.text, hour: new Date().getHours() });
+      const r = input.agentOverride
+        ? { agent: input.agentOverride, rule: null, checked: [] }
+        : route(this.settings.rules(), this.settings.defaultAgent(), { channel: input.channel, user: user?.id ?? null, text: input.text, hour: new Date().getHours() });
       steps.push({ type: "route", rule: r.rule?.id ?? null, agent: r.agent, checked: r.checked });
       const agent = this.settings.agent(r.agent);
       if (!agent) throw new Error(`agent "${r.agent}" doesn't exist`);
@@ -115,18 +121,22 @@ export class Engine {
       }
       this.db.query("UPDATE turns SET status = ?, answer = ?, error = ?, ms = ?, trace = ?, finished = ? WHERE id = ?")
         .run(status, answer, error, Math.round(performance.now() - started), JSON.stringify(steps), now(), turnId);
-      await this.deliver(input.channel, { turnId, sessionId, channel: input.channel, user: user?.id ?? null, status, answer });
+      await this.deliver(input.channel, input.callback, { turnId, sessionId, channel: input.channel, user: user?.id ?? null, status, answer, context: input.context ?? null });
     })();
     this.background.add(job);
     job.finally(() => this.background.delete(job));
   }
 
-  private async deliver(channel: string, payload: Record<string, unknown>) {
-    const hook = this.settings.channel(channel).webhook;
-    if (!hook) return;
-    try {
-      await fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000) });
-    } catch { /* the answer is still in GET /v1/turns/:id */ }
+  /** Listeners for late answers inside the process (channel modules such as WhatsApp use this) */
+  readonly listeners = new Set<(payload: Record<string, unknown>) => void | Promise<void>>();
+
+  private async deliver(channel: string, callback: string | undefined, payload: Record<string, unknown>) {
+    for (const l of this.listeners) { try { await l(payload); } catch { /* a listener's problem */ } }
+    for (const hook of new Set([callback, this.settings.channel(channel).webhook].filter(Boolean) as string[])) {
+      try {
+        await fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000) });
+      } catch { /* the answer is still in GET /v1/turns/:id */ }
+    }
   }
 
   // ---------- confirmations ----------
@@ -256,8 +266,8 @@ export class Engine {
 
   private childTurn(sessionId: string, input: TurnInput, text: string) {
     const id = newId();
-    this.db.query("INSERT INTO turns (id, session_id, channel, user_id, text, status, created) VALUES (?, ?, ?, ?, ?, 'pending', ?)")
-      .run(id, sessionId, input.channel, input.user ?? null, text, now());
+    this.db.query("INSERT INTO turns (id, session_id, channel, user_id, text, status, created, callback, context) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)")
+      .run(id, sessionId, input.channel, input.user ?? null, text, now(), input.callback ?? null, input.context ? JSON.stringify(input.context) : null);
     return id;
   }
 

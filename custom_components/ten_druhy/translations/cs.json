@@ -1,0 +1,83 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ten druhý",
+        "description": "Připoj se ke svému serveru Ten druhý. Klíč API pro hlasový kanál vytvoříš v jeho administraci (Klíče).",
+        "data": {
+          "url": "Adresa serveru",
+          "api_key": "Klíč API"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Server není dostupný.",
+      "invalid_auth": "Klíč API není platný."
+    },
+    "abort": {
+      "already_configured": "Tento server už je nastavený."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "channel": "Název kanálu"
+        },
+        "data_description": {
+          "channel": "Kanál, pod kterým tyto dotazy na serveru běží (pravidla routeru a styl osobnosti). Výchozí: voice."
+        }
+      }
+    }
+  },
+  "services": {
+    "notify": {
+      "name": "Upozornění",
+      "description": "Zobrazí, zruší nebo připomene druh upozornění nastavený v Ten druhý.",
+      "fields": {
+        "kind": {
+          "name": "Druh",
+          "description": "Id druhu upozornění, nebo 'all' pro zrušení všech."
+        },
+        "action": {
+          "name": "Akce",
+          "description": "show, clear, remind nebo refresh."
+        },
+        "message": {
+          "name": "Zpráva",
+          "description": "Co říct (výchozí: zpráva druhu)."
+        },
+        "announce": {
+          "name": "Říct nahlas",
+          "description": "Říct to nahlas (jen mimo noční klid)."
+        }
+      }
+    },
+    "announce": {
+      "name": "Hlášení",
+      "description": "Udělá z události větu hlasem asistenta a případně ji řekne na satelitech.",
+      "fields": {
+        "event": {
+          "name": "Událost",
+          "description": "Co se stalo."
+        },
+        "context": {
+          "name": "Souvislosti",
+          "description": "Další fakta, která může věta použít."
+        },
+        "mode": {
+          "name": "Režim",
+          "description": "plain = událost, jak je; remark = po svém."
+        },
+        "satellite": {
+          "name": "Satelity",
+          "description": "Kde to říct."
+        },
+        "language": {
+          "name": "Jazyk",
+          "description": "např. cs nebo en."
+        }
+      }
+    }
+  }
+}

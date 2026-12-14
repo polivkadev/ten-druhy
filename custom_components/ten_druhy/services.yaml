@@ -1,0 +1,45 @@
+notify:
+  fields:
+    kind:
+      required: true
+      example: dishwasher
+      selector:
+        text:
+    action:
+      default: show
+      selector:
+        select:
+          options: [show, clear, remind, refresh]
+    message:
+      example: The dishwasher is done.
+      selector:
+        text:
+    announce:
+      default: true
+      selector:
+        boolean:
+announce:
+  fields:
+    event:
+      required: true
+      example: The garage door is opening.
+      selector:
+        text:
+    context:
+      selector:
+        text:
+          multiline: true
+    mode:
+      default: remark
+      selector:
+        select:
+          options: [plain, remark]
+    satellite:
+      selector:
+        entity:
+          domain: assist_satellite
+          multiple: true
+    language:
+      example: cs
+      selector:
+        text:

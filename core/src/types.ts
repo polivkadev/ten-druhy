@@ -66,6 +66,24 @@ export interface SettingSpec {
   env?: string;
 }
 
+/** A module's own HTTP endpoint, mounted under /v1/m/<module id>/… (or a custom absolute path) */
+export interface Route {
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  /** e.g. "/notifications" or "/notifications/:kind"; relative to /v1/m/<module>, absolute if it starts with "//" */
+  path: string;
+  /** who may call it: admin keys, channel keys (and admins), or anyone (e.g. a signed webhook) */
+  auth: "admin" | "channel" | "public";
+  handle(req: Request, ctx: RouteContext): Promise<Response> | Response;
+}
+
+export interface RouteContext {
+  params: Record<string, string>;
+  config: Record<string, unknown>;
+  /** the calling key; null for public routes */
+  key: { role: "admin" | "channel"; channel: string | null; user_id: string | null } | null;
+  app: import("./app.ts").App;
+}
+
 export interface ContextInput { user: User | null; channel: string; lang: string; context: Record<string, unknown> }
 
 export interface Module {
@@ -78,6 +96,10 @@ export interface Module {
   providers?: Provider[];
   /** Extra lines for the system prompt (e.g. "Who is home: …") */
   context?(input: ContextInput, config: Record<string, unknown>): Promise<string | null> | string | null;
+  /** HTTP endpoints of the module */
+  routes?: Route[];
+  /** Called once when the app starts (keep a reference to the app, start timers, …) */
+  init?(app: import("./app.ts").App): void | Promise<void>;
 }
 
 export interface User { id: string; name: string; lang?: string }

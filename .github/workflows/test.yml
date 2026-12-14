@@ -12,3 +12,9 @@ jobs:
       - run: bun install
       - run: bunx tsc --noEmit
       - run: bun test
+  home-assistant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --python 3.13 --with pytest-homeassistant-custom-component --with hassil==3.5.0 --with home-assistant-intents==2026.1.28 python -m pytest -q -p no:cacheprovider -c tests_ha/pytest.ini tests_ha

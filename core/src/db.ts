@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
 CREATE TABLE IF NOT EXISTS turns (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, channel TEXT NOT NULL, user_id TEXT, text TEXT NOT NULL,
   status TEXT NOT NULL, answer TEXT, rule TEXT, agent TEXT, ms INTEGER, trace TEXT, error TEXT,
-  created TEXT NOT NULL, finished TEXT);
+  created TEXT NOT NULL, finished TEXT, callback TEXT, context TEXT);
 CREATE INDEX IF NOT EXISTS turns_created ON turns(created);
 `;
 
@@ -27,6 +27,8 @@ export function openDb(path: string): DB {
   const db = new Database(path, { create: true });
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  // columns added after 0.1.0
+  for (const col of ["callback TEXT", "context TEXT"]) { try { db.exec(`ALTER TABLE turns ADD COLUMN ${col}`); } catch { /* exists */ } }
   return db;
 }
 

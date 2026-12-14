@@ -76,6 +76,10 @@ export const demoProvider: Provider = {
       return { text: phrase(lang, last.name, last.content, args), toolCalls: [] };
     }
     if (req.system.includes("The user confirmed")) return { text: lang === "cs" ? "Hotovo." : "Done.", toolCalls: [] };
+    if (req.system.includes("You are the announcer")) {
+      const ev = (lastUser?.content ?? "").split("\n")[0].replace(/^.*?: /, "");
+      return { text: ev.charAt(0).toUpperCase() + ev.slice(1) + (ev.endsWith(".") ? "" : "."), toolCalls: [] };
+    }
     const c = intent(lastUser?.content ?? "", req.tools);
     if (c) return { text: "", toolCalls: [c] };
     if (!req.tools.some((t) => t.name === "handoff") && req.tools.length > 0 && req.system.includes("deep")) {

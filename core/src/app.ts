@@ -9,10 +9,12 @@ import clock from "./modules/clock.ts";
 import demoHouse from "./modules/demo-house.ts";
 import demoAi from "./modules/demo-ai.ts";
 import { anthropicModule, geminiModule, openaiModule } from "./modules/providers.ts";
+import homeAssistant from "./modules/home-assistant.ts";
+import notifications from "./modules/notifications.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications];
 
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
 
@@ -25,7 +27,9 @@ export async function createApp(opts: { db?: string; plugins?: string; demo?: bo
   for (const m of BUILTIN) registry.add(m);
   const plugins = await registry.loadPlugins(opts.plugins ?? process.env.TD_PLUGINS_DIR);
   if (!settings.get("seeded", false)) seed(settings, opts.demo ?? process.env.TD_DEMO === "1");
-  return { db, settings, registry, engine: new Engine(db, settings, registry), plugins };
+  const app: App = { db, settings, registry, engine: new Engine(db, settings, registry), plugins };
+  for (const m of registry.list()) await m.init?.(app);
+  return app;
 }
 
 export const NEUTRAL: Persona = {
@@ -42,7 +46,8 @@ export const NEUTRAL: Persona = {
 /** First start: a setup that works out of the box. Demo mode, or real models when keys are in the environment. */
 export function seed(settings: Settings, demo: boolean) {
   const hasGemini = !!process.env.GEMINI_API_KEY, hasAnthropic = !!process.env.ANTHROPIC_API_KEY;
-  const enabled = ["clock"];
+  const enabled = ["clock", "notifications"];
+  if (process.env.HA_URL && process.env.HA_TOKEN) enabled.push("home-assistant");
   if (demo || (!hasGemini && !hasAnthropic)) enabled.push("demo-house", "demo-ai");
   if (hasGemini) enabled.push("gemini");
   if (hasAnthropic) enabled.push("anthropic");
@@ -56,6 +61,11 @@ export function seed(settings: Settings, demo: boolean) {
     instructions: "You are the deep agent: take the time to do the task properly with your tools, then answer briefly.",
     tools: ["*"], mode: "async", memory: "session", maxSteps: 10, timeoutMs: 180_000, maxTokens: 2000,
   };
+  const announcer: AgentConfig = {
+    id: "announcer", name: "Announcer", provider: fast.provider, model: fast.model,
+    instructions: "You are the announcer: you turn a house event into one or two short spoken sentences. Say the event first and exactly; one light remark at most. No questions, no tools.",
+    tools: [], mode: "sync", memory: "none", maxSteps: 1, timeoutMs: 8_000, temperature: 0.7, maxTokens: 200,
+  };
   const rules: Rule[] = [{
     id: "deep-topics", name: "Notes, mail and research go to the deep agent", enabled: true, agent: "deep",
     match: { keywords: ["notes", "note", "remember", "research", "email", "poznámky", "poznámka", "zapamatuj si", "mail"] },
@@ -64,7 +74,7 @@ export function seed(settings: Settings, demo: boolean) {
   settings.set("modules.enabled", enabled);
   settings.set("personas", [NEUTRAL]);
   settings.set("personas.default", "neutral");
-  settings.set("agents", [fast, deep]);
+  settings.set("agents", [fast, deep, announcer]);
   settings.set("rules", rules);
   settings.set("router.defaultAgent", "fast");
   settings.set("channels.voice", { style: "voice" });

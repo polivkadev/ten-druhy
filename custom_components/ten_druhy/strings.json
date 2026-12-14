@@ -1,0 +1,83 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ten druhý",
+        "description": "Connect to your Ten druhý server. Create a channel API key for the voice channel in its admin UI (Keys).",
+        "data": {
+          "url": "Server URL",
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Can't reach the server.",
+      "invalid_auth": "The API key isn't valid."
+    },
+    "abort": {
+      "already_configured": "This server is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "channel": "Channel name"
+        },
+        "data_description": {
+          "channel": "The channel these turns use on the server (routing rules and persona style). Default: voice."
+        }
+      }
+    }
+  },
+  "services": {
+    "notify": {
+      "name": "Notification",
+      "description": "Show, clear or remind a notification kind defined in Ten druhý.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "Notification kind id, or 'all' to clear everything."
+        },
+        "action": {
+          "name": "Action",
+          "description": "show, clear, remind or refresh."
+        },
+        "message": {
+          "name": "Message",
+          "description": "What to say (default: the kind's message)."
+        },
+        "announce": {
+          "name": "Speak",
+          "description": "Speak it (only outside quiet hours)."
+        }
+      }
+    },
+    "announce": {
+      "name": "Announce",
+      "description": "Turn an event into a spoken line in the assistant's voice, optionally say it on satellites.",
+      "fields": {
+        "event": {
+          "name": "Event",
+          "description": "What happened."
+        },
+        "context": {
+          "name": "Context",
+          "description": "Extra facts the line may use."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "plain = the event as is, remark = in character."
+        },
+        "satellite": {
+          "name": "Satellites",
+          "description": "Where to say it."
+        },
+        "language": {
+          "name": "Language",
+          "description": "e.g. cs or en."
+        }
+      }
+    }
+  }
+}
