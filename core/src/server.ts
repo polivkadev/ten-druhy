@@ -4,6 +4,7 @@ import type { App } from "./app.ts";
 import { VERSION } from "./app.ts";
 import { createKey, listKeys, revokeKey, verifyKey, type Key } from "./auth.ts";
 import { route } from "./router.ts";
+import { announce } from "./announce.ts";
 import type { AgentConfig, Persona, Route, Rule } from "./types.ts";
 
 /** "/notifications/:kind" → regex + param names */
@@ -61,16 +62,6 @@ function redacted(app: App) {
     all[k] = Object.fromEntries(Object.entries(v).map(([s, sv]) => [s, secrets.has(`${k}.${s}`) && sv ? "<secret>" : sv]));
   }
   return all;
-}
-
-/** plain: the event as is (instant) · remark: the announcer agent says it in character */
-export async function announce(app: App, a: { event: string; context?: string; mode: "plain" | "remark"; lang?: string; channel: string }) {
-  if (a.mode === "plain" || !app.settings.agent("announcer")) return { text: a.event, mode: "plain" as const };
-  const res = await app.engine.turn({
-    channel: a.channel, session: `announce-${Date.now()}`, lang: a.lang, agentOverride: "announcer",
-    text: `Announce this event to the people at home in one or two short spoken sentences, in ${a.lang === "cs" ? "Czech" : a.lang === "en" ? "English" : "the house language"}: ${a.event}${a.context ? `\nUseful context (use only if relevant): ${a.context}` : ""}`,
-  });
-  return res.status === "done" && res.answer ? { text: res.answer, mode: "remark" as const, turnId: res.turnId } : { text: a.event, mode: "plain" as const, turnId: res.turnId };
 }
 
 export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
