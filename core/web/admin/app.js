@@ -35,7 +35,7 @@ function readJson(id) { const v = document.getElementById(id).value.trim(); retu
 // ---------- pages ----------
 const PAGES = [
   ["try", "Try it"], ["traces", "Traces"], ["agents", "Agents"], ["rules", "Routing rules"], ["personas", "Personas"],
-  ["tools", "Tools"], ["modules", "Modules"], ["notifications", "Notifications"], ["users", "Users & keys"], ["whatsapp", "WhatsApp"], ["profile", "Profile"],
+  ["tools", "Tools"], ["modules", "Modules"], ["notifications", "Notifications"], ["users", "Users & keys"], ["endpoints", "Endpoints"], ["whatsapp", "WhatsApp (linked)"], ["profile", "Profile"],
 ];
 
 function shell(page, content) {
@@ -342,6 +342,36 @@ async function pageUsers() {
       }); } }, field("Name", kName), field("Role", kRole), field("Channel", kChan), field("Bound to user", kUser), h("div", {}, h("button", { class: "primary" }, "Create key"))), shown)];
 }
 
+// Custom endpoints
+async function pageEndpoints() {
+  const [s, mods] = await Promise.all([api("GET", "/v1/settings"), api("GET", "/v1/modules")]);
+  if (!mods.find((m) => m.id === "endpoints")?.enabled) return [h("h1", {}, "Endpoints"), h("p", { class: "sub" }, "Turn on the Custom endpoints module (Modules) first.")];
+  const cfg = s["modules.endpoints"] ?? {};
+  const eps = cfg.endpoints ?? [];
+  const presets = await api("GET", "/v1/m/endpoints/presets");
+  const items = eps.map((e, i) => h("div", { class: "item" },
+    h("div", { class: "spread" }, h("h2", {}, e.name || e.id), h("span", { class: "mono small" }, `${location.origin}/v1/hooks/${e.id}`)),
+    field("Endpoint (JSON)", h("textarea", { id: `ep-${i}`, class: "code", rows: 14 }, JSON.stringify(e, null, 2))),
+    h("div", {}, h("button", { class: "small danger", onclick: () => { eps.splice(i, 1); save(); } }, "Remove"))));
+  const save = () => guard(async () => {
+    const next = eps.map((_, i) => document.getElementById(`ep-${i}`) ? readJson(`ep-${i}`) : eps[i]);
+    for (const e of next) if (!e?.id || !/^[\w-]+$/.test(e.id) || !e.channel || !e.auth || !e.input?.text) throw new Error("Each endpoint needs id (letters, digits, - or _), channel, auth and input.text.");
+    await api("PUT", "/v1/settings/modules.endpoints", { value: { endpoints: next, secrets: "<secret>" } });
+    render();
+  }, "Endpoints saved");
+  const presetSel = h("select", { id: "ep-preset" }, Object.entries(presets).map(([k, p]) => h("option", { value: k }, p.name)));
+  const newId = h("input", { id: "ep-new", placeholder: "phone" });
+  const secretsBox = h("textarea", { id: "ep-secrets", class: "code", rows: 4, placeholder: '{"TWILIO_AUTH_TOKEN": "…"}' });
+  return [h("div", { class: "head" }, h("h1", {}, "Endpoints"), h("button", { class: "primary", onclick: save }, "Save")),
+    h("p", { class: "sub" }, "Your own webhooks for any service. Each one says how callers are checked, where the text and caller are in the request, who is allowed, an optional action, what to answer (a template with {{answer}}, {{text}}, {{from}}, {{input.…}}, {{secret.…}}; |xml, |json, |url escape) and how to send late answers."),
+    h("div", { class: "card" }, h("h2", {}, "Add from a preset"), h("div", { class: "grid3" }, field("Preset", presetSel), field("Id (the URL is /v1/hooks/<id>)", newId),
+      h("div", { class: "row" }, h("button", { onclick: () => { const id = newId.value.trim(); if (!id) return toast("Give it an id."); eps.push({ id, ...presets[presetSel.value] }); save(); } }, "Add")))),
+    h("div", { class: "list" }, items),
+    h("div", { class: "card" }, h("h2", {}, "Secrets"), h("p", { class: "sub" }, "Used in templates as {{secret.NAME}}. Stored on the server, never shown again, left out of profile exports. Saving replaces all secrets."),
+      field("Secrets (JSON)", secretsBox),
+      h("div", {}, h("button", { onclick: () => guard(async () => { const v = readJson("ep-secrets"); if (!v || typeof v !== "object") throw new Error("Enter a JSON object."); await api("PUT", "/v1/settings/modules.endpoints", { value: { endpoints: eps, secrets: v } }); secretsBox.value = ""; }, "Secrets saved") }, "Save secrets")))];
+}
+
 // WhatsApp
 async function pageWhatsapp() {
   let st;
@@ -372,7 +402,7 @@ function download(obj) {
 }
 
 // ---------- router ----------
-const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, whatsapp: pageWhatsapp, profile: pageProfile };
+const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, whatsapp: pageWhatsapp, profile: pageProfile };
 async function render() {
   if (!KEY) { $app.replaceChildren(login()); return; }
   const [page, arg] = (location.hash.slice(1) || "try").split("/");

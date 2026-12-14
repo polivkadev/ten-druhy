@@ -50,8 +50,9 @@ function drawMap() {
   for (const r of f.rooms) {
     const poly = s("polygon", { class: `room${selRoom === r.id ? " sel" : ""}`, points: r.polygon.map((p) => p.join(",")).join(" "), onclick: (e) => { if (editing && tool) return; e.stopPropagation(); selRoom = r.id; selDev = null; render(); } });
     poly.append(s("title", {}, r.name));
-    const [cx, cy] = centroid(r.polygon);
-    svg.append(poly, s("text", { class: "room-label", x: cx, y: cy - 34 }, r.name));
+    const [cx] = centroid(r.polygon);
+    const top = Math.min(...r.polygon.map((p) => p[1]));
+    svg.append(poly, s("text", { class: "room-label", x: cx, y: top + 44 }, r.name));
   }
   for (const d of f.devices) {
     const st = state[d.id] ?? {};

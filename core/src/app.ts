@@ -12,13 +12,13 @@ import { anthropicModule, geminiModule, openaiModule } from "./modules/providers
 import homeAssistant from "./modules/home-assistant.ts";
 import notifications from "./modules/notifications.ts";
 import claudeCode from "./modules/claude-code.ts";
-import twilio from "./modules/twilio.ts";
+import endpoints from "./modules/endpoints.ts";
 import whatsapp from "./modules/whatsapp.ts";
 import houseMap from "./modules/house-map.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, twilio, whatsapp, houseMap];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap];
 
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
 

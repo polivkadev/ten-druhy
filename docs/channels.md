@@ -25,15 +25,6 @@ A linked device on a spare number through [Baileys](https://github.com/WhiskeySo
 
 Late answers (the deep agent) and confirmation questions arrive in the same chat; reply "yes" to confirm. Voice notes get a polite "please write" for now.
 
-## Phone calls (Twilio)
+## Custom endpoints (any service that calls a webhook)
 
-1. Enable the `twilio` module. Set `authToken` (Twilio console), `publicUrl` (the address Twilio reaches the server at) and `callers`:
-   ```json
-   { "+420777123456": { "user": "pavel", "name": "Pavel",
-                        "action": { "tool": "ha_call", "args": { "domain": "cover", "service": "toggle", "entity_id": "cover.garage_door" },
-                                    "event": "The garage door is moving" } },
-     "+420777654321": { "name": "Niky" } }
-   ```
-2. In Twilio, set the number's *A call comes in* webhook to `POST <publicUrl>/v1/twilio/voice`.
-
-A call from an allowed number runs its `action` (if any), says a line about it in the assistant's voice, and then listens: what you say goes to `/v1/turn` (channel `phone`) and the answer is spoken back, until you hang up or stay silent. Requests are checked against Twilio's signature; unknown numbers are rejected. Caller ID can be spoofed, so don't give phone callers anything you wouldn't give a stranger who knows your number.
+See the table below.
