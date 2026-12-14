@@ -18,3 +18,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv run --python 3.13 --with pytest-homeassistant-custom-component --with hassil==3.5.0 --with home-assistant-intents==2026.1.28 python -m pytest -q -p no:cacheprovider -c tests_ha/pytest.ini tests_ha
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ten-druhy-core core
+      - name: smoke test (demo mode)
+        run: |
+          docker run -d --name td -e TD_DEMO=1 -p 8787:8787 ten-druhy-core
+          for i in $(seq 30); do curl -sf localhost:8787/health && break; sleep 1; done
+          KEY=$(docker logs td 2>&1 | grep -oE 'td_[A-Za-z0-9_-]+' | head -1)
+          ANSWER=$(curl -sf -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d '{"channel":"voice","text":"rozsviť v kuchyni"}' localhost:8787/v1/turn)
+          echo "$ANSWER"
+          echo "$ANSWER" | grep -q 'Hotovo'
+          curl -sf localhost:8787/admin/ | grep -q 'Ten druhý'
+          docker logs td
