@@ -23,7 +23,7 @@ TD_DEMO=1 bun src/cli.ts "turn on the kitchen light"     # ask in-process: demo 
 TD_DEMO=1 bun src/index.ts                                # API on :8787; the first start prints an admin key
 ```
 
-With `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` set on the first start, the fast and deep agents use real models. Docker: `docker compose up -d` (see `docker-compose.yml`). The API is described in [`docs/api.md`](docs/api.md).
+With `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` set on the first start, the fast and deep agents use real models. Docker: `docker compose up -d` (see `docker-compose.yml`). Start with [`docs/getting-started.md`](docs/getting-started.md); the API is in [`docs/api.md`](docs/api.md), modules and plugins in [`docs/modules.md`](docs/modules.md).
 
 ## Roadmap
 

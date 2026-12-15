@@ -38,21 +38,38 @@ function jsonInput(id, value) { return h("textarea", { id, class: "code", rows: 
 function readJson(id) { const v = document.getElementById(id).value.trim(); return v ? JSON.parse(v) : null; }
 
 // ---------- pages ----------
-const PAGES = [
-  ["try", "Try it"], ["traces", "Traces"], ["agents", "Agents"], ["rules", "Routing rules"], ["personas", "Personas"],
-  ["tools", "Tools"], ["modules", "Modules"], ["notifications", "Notifications"], ["users", "Users & keys"], ["endpoints", "Endpoints"], ["custom", "Custom tools"], ["reminders", "Reminders"], ["whatsapp", "WhatsApp (linked)"], ["profile", "Profile"],
+// Navigation, grouped by what you're doing
+const NAV = [
+  { group: "", items: [["home", "Overview"], ["try", "Try it"], ["traces", "Activity"]] },
+  { group: "Brain", items: [["agents", "Agents"], ["rules", "Routing rules"], ["personas", "Personas"]] },
+  { group: "Abilities", items: [["tools", "Tools"], ["custom", "Custom tools"], ["reminders", "Reminders"]] },
+  { group: "Connections", items: [["endpoints", "Endpoints"], ["whatsapp", "WhatsApp (linked)"]] },
+  { group: "House", items: [["notifications", "Notifications"], ["house", "House map"]] },
+  { group: "People & access", items: [["users", "Users & keys"]] },
+  { group: "System", items: [["modules", "Modules"], ["profile", "Profile"], ["docs", "Docs"]] },
 ];
+let attention = 0; // modules that are on but not set up
 
 function shell(page, content) {
   return h("div", { class: "layout" },
     h("nav", { class: "side", "aria-label": "Sections" },
       h("div", { class: "brand" }, h("span", { class: "ring", "aria-hidden": "true" }), "Ten druhý"),
-      PAGES.map(([id, name]) => h("a", { href: `#${id}`, class: page === id ? "on" : "" }, name)),
-      h("div", { class: "sep" }),
-      h("a", { href: "/map/" }, "House map ↗"),
-      h("a", { href: "#", onclick: (e) => { e.preventDefault(); setLang(LANG === "cs" ? "en" : "cs"); } }, LANG === "cs" ? "English" : "Čeština"),
-      h("a", { href: "#", onclick: (e) => { e.preventDefault(); logout(); } }, "Sign out")),
+      NAV.map((g) => h("div", { class: "navgroup" }, g.group ? h("span", {}, g.group) : null,
+        g.items.map(([id, name]) => h("a", { href: `#${id}`, class: page === id ? "on" : "", "aria-current": page === id ? "page" : null },
+          name, id === "modules" && attention ? h("span", { class: "badge", title: "Modules that need setup" }, attention) : null)))),
+      h("div", { class: "foot" },
+        h("a", { href: "/map/", target: "_blank" }, "Open the house map"),
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); setLang(LANG === "cs" ? "en" : "cs"); } }, LANG === "cs" ? "English" : "Čeština"),
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); logout(); } }, "Sign out"))),
     h("main", {}, content));
+}
+
+/** The header of every page: what it is, what it's for, where to read more */
+function pageHead(title, lead, opts = {}) {
+  return h("div", { class: "head" },
+    h("div", { class: "intro" }, h("h1", {}, title), lead ? h("p", { class: "lead" }, lead) : null,
+      opts.docs ? h("a", { href: `#docs/${opts.docs}`, class: "small" }, "How this works") : null),
+    opts.actions ? h("div", { class: "actions" }, opts.actions) : null);
 }
 
 function login() {
@@ -262,49 +279,212 @@ async function pageTools() {
       h("tbody", {}, tools.map((t) => h("tr", {}, h("td", { class: "mono" }, t.name), h("td", {}, h("span", { class: `chip ${t.kind}` }, t.kind)), h("td", {}, t.module), h("td", {}, t.description))))))];
 }
 
-// Modules
+// Modules: a catalog grouped by what they're for, each with what it does, where it comes from, its state and its setup
+const CATS = [
+  ["models", "Models", "Where the agents' intelligence comes from. Turn on at least one and give it a key."],
+  ["home", "Home", "Your house: Home Assistant, notifications on the speaker, the house map."],
+  ["channels", "Channels", "Ways to talk to Ten druhý besides Home Assistant voice."],
+  ["tools", "Tools", "Abilities the agents can use."],
+  ["speech", "Speech", "Turning text into speech and back, for phone calls and voice notes."],
+  ["demo", "Demo", "For trying Ten druhý without a real house. Turn them off once your setup works."],
+  ["other", "Your plugins and others", "Plugins are your own modules, loaded from the plugins folder on the server. They aren't part of Ten druhý."],
+];
 async function pageModules() {
   const [mods, s] = await Promise.all([api("GET", "/v1/modules"), api("GET", "/v1/settings")]);
   const enabled = new Set(s["modules.enabled"] ?? []);
-  const cards = mods.map((m) => {
-    const cur = s[`modules.${m.id}`] ?? {};
-    const inputs = Object.entries(m.settings).map(([k, spec]) => {
-      const v = cur[k];
-      const fid = `mod-${m.id}-${k}`;
-      let input;
-      if (spec.type === "boolean") input = h("select", { id: fid }, h("option", { value: "" }, `(default: ${spec.default})`), h("option", { value: "true", selected: v === true }, "yes"), h("option", { value: "false", selected: v === false }, "no"));
-      else if (spec.type === "json") input = jsonInput(fid, v ?? spec.default ?? null);
-      else input = h("input", { id: fid, type: spec.secret ? "password" : spec.type === "number" ? "number" : "text", value: v ?? "", placeholder: spec.secret && v ? "" : spec.env ? `(or env ${spec.env})${spec.default ? ` · default ${spec.default}` : ""}` : spec.default !== undefined && spec.default !== "" ? `default ${spec.default}` : "", autocomplete: "off" });
-      return field(`${spec.label}${spec.secret ? " (secret)" : ""}`, input);
-    });
-    const save = () => guard(async () => {
-      const value = {};
-      for (const [k, spec] of Object.entries(m.settings)) {
-        const el = document.getElementById(`mod-${m.id}-${k}`);
-        if (spec.type === "json") { value[k] = readJson(el.id); continue; }
-        if (spec.type === "boolean") { if (el.value !== "") value[k] = el.value === "true"; continue; }
-        if (el.value === "") { if (spec.secret && cur[k]) value[k] = "<secret>"; continue; }
-        value[k] = spec.type === "number" ? Number(el.value) : el.value;
-      }
-      await api("PUT", `/v1/settings/modules.${encodeURIComponent(m.id)}`, { value });
-    }, `${m.name} saved`);
-    const toggle = (e) => guard(async () => {
-      const next = new Set(enabled); e.target.checked ? next.add(m.id) : next.delete(m.id);
-      await api("PUT", "/v1/settings/modules.enabled", { value: [...next] }); enabled.clear(); next.forEach((x) => enabled.add(x));
-    }, e.target.checked ? `${m.name} on` : `${m.name} off`);
-    return h("div", { class: "item" },
-      h("div", { class: "spread" }, h("label", { class: "inline" }, h("input", { type: "checkbox", checked: enabled.has(m.id), onchange: toggle }), h("h2", {}, m.name)), h("span", { class: "chip" }, m.source)),
-      h("div", { class: "sub" }, m.description),
-      m.tools.length ? h("div", { class: "small muted" }, "Tools: ", m.tools.map((t) => `${t.name} (${t.kind})`).join(", ")) : null,
-      m.providers.length ? h("div", { class: "small muted" }, "Providers: ", m.providers.map((p) => p.id).join(", ")) : null,
-      inputs.length ? h("details", {}, h("summary", {}, "Settings"), h("div", { class: "grid2", style: "margin-top:10px" }, inputs), h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "primary", onclick: save }, "Save settings"))) : null);
+  const sections = CATS.map(([cat, title, lead]) => {
+    const list = mods.filter((m) => (m.source === "plugin" ? "other" : m.category ?? "other") === cat);
+    if (!list.length) return null;
+    return h("section", { class: "section" }, h("h2", {}, title), h("p", { class: "sub" }, lead), h("div", { class: "panel" }, list.map((m) => moduleRow(m, s, enabled))));
   });
-  const chans = Object.entries(s).filter(([k]) => k.startsWith("channels."));
-  return [h("div", { class: "head" }, h("h1", {}, "Modules"), h("span", { class: "sub" }, "Everything beyond the core is a module. Switch them on, set them up. Channel modules (WhatsApp) start after a restart.")),
-    h("div", { class: "list" }, cards),
-    h("div", { class: "card" }, h("h2", {}, "Channels"), h("p", { class: "sub" }, "Which persona style each channel uses, and an optional webhook for late answers."),
-      field("Channels (JSON: {\"voice\": {\"style\": \"voice\"}, …})", jsonInput("chans", Object.fromEntries(chans.map(([k, v]) => [k.slice(9), v])))),
-      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => guard(async () => { const v = readJson("chans") ?? {}; for (const [k, c] of Object.entries(v)) await api("PUT", `/v1/settings/channels.${encodeURIComponent(k)}`, { value: c }); }, "Channels saved") }, "Save channels")))];
+  return [pageHead("Modules", "Everything beyond the core is a module. Turn on what you use and fill in its settings; each one says what it needs. Channel modules such as WhatsApp start after a restart of the server.", { docs: "design.md" }),
+    attention ? h("div", { class: "notice" }, `${attention} module${attention > 1 ? "s are" : " is"} on but not set up yet. Look for “Needs setup” below.`) : null,
+    sections];
+}
+function statusChip(m, on) {
+  if (!on) return h("span", { class: "chip" }, "Off");
+  if (m.missing?.length) return h("span", { class: "chip setup" }, "Needs setup");
+  return h("span", { class: "chip on" }, "On");
+}
+function moduleRow(m, s, enabled) {
+  const cur = s[`modules.${m.id}`] ?? {};
+  const on = enabled.has(m.id);
+  const fields = Object.entries(m.settings ?? {});
+  const toggle = h("label", { class: "switch", title: on ? "Turn off" : "Turn on" },
+    h("input", { type: "checkbox", checked: on, "aria-label": `${m.name}: on or off`, onchange: (e) => guard(async () => {
+      const next = new Set(enabled); e.target.checked ? next.add(m.id) : next.delete(m.id);
+      await api("PUT", "/v1/settings/modules.enabled", { value: [...next] }); render();
+    }, e.target.checked ? `${m.name} is on` : `${m.name} is off`) }), h("span", {}));
+  const form = fields.length ? h("details", { open: on && m.missing?.length ? true : null },
+    h("summary", {}, m.missing?.length && on ? "Set up" : "Settings"),
+    h("div", { class: "form" }, h("div", { class: "grid2" }, fields.map(([k, spec]) => settingField(m, k, spec, cur[k]))),
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => saveModule(m, cur) }, "Save settings")))) : null;
+  return h("div", { class: "mod" },
+    h("div", { class: "what" },
+      h("div", { class: "name" }, h("h3", {}, m.name), statusChip(m, on),
+        h("span", { class: "source" }, m.source === "plugin" ? `Your plugin · ${m.path ?? ""}` : "Built-in")),
+      h("p", { class: "help" }, m.help ? inlineMd(m.help) : m.description),
+      m.tools.length ? h("p", { class: "small muted" }, "Adds tools: ", m.tools.map((t) => t.name).join(", ")) : null,
+      m.providers.length ? h("p", { class: "small muted" }, "Model provider: ", m.providers.map((p) => p.id).join(", ")) : null,
+      m.docs ? h("a", { href: `#docs/${m.docs}`, class: "small" }, "Read more") : null),
+    toggle, form);
+}
+/** One setting as a proper control: text, secret, number, switch, list, key–value or JSON */
+function settingField(m, k, spec, value) {
+  const id = `mod-${m.id}-${k}`;
+  const hint = [spec.help, spec.env && m.envSet?.[k] && (value === undefined || value === "") ? `Set by the environment variable ${spec.env}.` : spec.env ? `Or set the environment variable ${spec.env}.` : null].filter(Boolean).join(" ");
+  const label = (control, wide) => h("label", { for: id, style: wide ? "grid-column: 1 / -1" : null }, `${spec.label}${spec.required ? " (required)" : ""}`, control, hint ? h("span", { class: "hint" }, hint) : null);
+  const v = value ?? spec.default;
+  if (spec.type === "boolean") return h("label", { class: "inline" }, h("span", { class: "switch" }, h("input", { id, type: "checkbox", checked: v === true }), h("span", {})), spec.label);
+  if (spec.type === "number") return label(h("input", { id, type: "number", value: v ?? "" }));
+  if (spec.type === "json") {
+    if (Array.isArray(v) && v.every((x) => typeof x === "string")) return label(tagEditor(id, v), true);
+    if (v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "string" || x === null)) return label(kvEditor(id, v), true);
+    return label(h("textarea", { id, class: "code", rows: 6 }, JSON.stringify(v ?? null, null, 2)), true);
+  }
+  if (spec.secret) return label(h("input", { id, type: "password", autocomplete: "off", placeholder: value ? "Stored. Type to replace it." : "" }));
+  return label(h("input", { id, value: v ?? "", autocomplete: "off" }));
+}
+function tagEditor(id, list) {
+  const box = h("div", { class: "tags", id, "data-kind": "tags" });
+  const draw = () => {
+    box.replaceChildren(...list.map((t, i) => h("span", { class: "tag" }, t, h("button", { type: "button", "aria-label": `Remove ${t}`, onclick: () => { list.splice(i, 1); draw(); } }, "×"))),
+      h("input", { placeholder: "Add and press Enter", onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { e.preventDefault(); list.push(e.target.value.trim()); draw(); box.querySelector("input").focus(); } } }));
+  };
+  list = [...list]; box._value = () => list; draw();
+  return box;
+}
+function kvEditor(id, obj) {
+  const rows = Object.entries(obj).map(([k, v]) => [k, v ?? ""]);
+  const box = h("div", { class: "kv", id, "data-kind": "kv" });
+  const draw = () => box.replaceChildren(...rows.map((r, i) => h("div", { class: "kvrow" },
+      h("input", { value: r[0], placeholder: "key", oninput: (e) => { r[0] = e.target.value; } }),
+      h("input", { value: r[1], placeholder: "value", oninput: (e) => { r[1] = e.target.value; } }),
+      h("button", { type: "button", class: "danger small", onclick: () => { rows.splice(i, 1); draw(); } }, "Remove"))),
+    h("div", {}, h("button", { type: "button", class: "small", onclick: () => { rows.push(["", ""]); draw(); } }, "Add a row")));
+  box._value = () => Object.fromEntries(rows.filter((r) => r[0].trim()).map((r) => [r[0].trim(), r[1] === "" ? null : r[1]]));
+  draw();
+  return box;
+}
+function saveModule(m, cur) {
+  return guard(async () => {
+    const value = {};
+    for (const [k, spec] of Object.entries(m.settings ?? {})) {
+      const el = document.getElementById(`mod-${m.id}-${k}`);
+      if (!el) continue;
+      if (el._value) { value[k] = el._value(); continue; }
+      if (spec.type === "json") { value[k] = el.value.trim() ? JSON.parse(el.value) : null; continue; }
+      if (spec.type === "boolean") { value[k] = el.checked; continue; }
+      if (el.value === "") { if (spec.secret && cur[k]) value[k] = "<secret>"; continue; }
+      value[k] = spec.type === "number" ? Number(el.value) : el.value;
+    }
+    await api("PUT", `/v1/settings/modules.${encodeURIComponent(m.id)}`, { value });
+    render();
+  }, `${m.name}: settings saved`);
+}
+/** `code` and **bold** in short help texts */
+function inlineMd(t) {
+  const out = []; let rest = t;
+  const re = /(`[^`]+`|\*\*[^*]+\*\*)/;
+  while (rest) { const m = rest.match(re); if (!m) { out.push(rest); break; } out.push(rest.slice(0, m.index)); out.push(m[0].startsWith("`") ? h("code", {}, m[0].slice(1, -1)) : h("b", {}, m[0].slice(2, -2))); rest = rest.slice(m.index + m[0].length); }
+  return out;
+}
+
+// Overview: today at a glance and what needs attention
+const CH_COLORS = ["var(--ok)", "var(--info)", "var(--wait)", "var(--hand)", "var(--bad)", "var(--accent)"];
+async function pageHome() {
+  const [turns, mods, s] = await Promise.all([api("GET", "/v1/turns?limit=500"), api("GET", "/v1/modules"), api("GET", "/v1/settings")]);
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const today = turns.filter((t) => new Date(t.created) >= day);
+  const byCh = {}; for (const t of today) byCh[t.channel] = (byCh[t.channel] ?? 0) + 1;
+  const chans = Object.entries(byCh).sort((a, b) => b[1] - a[1]);
+  const errors = today.filter((t) => t.status === "error");
+  const timed = today.filter((t) => t.ms && t.agent !== "deep");
+  const avg = timed.length ? Math.round(timed.reduce((a, t) => a + t.ms, 0) / timed.length) : null;
+  // the ring: one segment per channel, sized by today's requests
+  const R = 90, C = 2 * Math.PI * R, total = today.length || 1;
+  let off = 0;
+  const ring = h("div", {});
+  ring.innerHTML = `<svg viewBox="0 0 220 220" role="img" aria-label="${today.length} ${tr("requests today", LANG)}">` + `<circle cx="110" cy="110" r="${R}" fill="none" stroke="var(--rule)" stroke-width="18"/>` +
+    chans.map(([, n], i) => { const len = (n / total) * C; const seg = `<circle cx="110" cy="110" r="${R}" fill="none" stroke="${CH_COLORS[i % CH_COLORS.length]}" stroke-width="18" stroke-dasharray="${Math.max(0, len - 3)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"/>`; off += len; return seg; }).join("") +
+    `<text x="110" y="108" text-anchor="middle" font-family="var(--display)" font-weight="800" font-size="40" fill="var(--ink)">${today.length}</text><text x="110" y="134" text-anchor="middle" font-size="13" fill="var(--ink-2)">${tr("requests today", LANG)}</text></svg>`;
+  const needs = mods.filter((m) => s["modules.enabled"]?.includes(m.id) && m.missing?.length);
+  const demoOn = mods.filter((m) => m.category === "demo" && s["modules.enabled"]?.includes(m.id));
+  const agents = s.agents ?? [];
+  const realModel = mods.some((m) => m.category === "models" && s["modules.enabled"]?.includes(m.id));
+  const attentionItems = [
+    ...needs.map((m) => h("div", { class: "notice" }, h("b", {}, m.name), ` is on but missing: ${m.missing.join(", ")}. `, h("a", { href: "#modules" }, "Set it up"))),
+    ...(demoOn.length && realModel ? [h("div", { class: "notice info" }, `Demo modules are still on (${demoOn.map((m) => m.name).join(", ")}). `, h("a", { href: "#modules" }, "Turn them off"))] : []),
+    ...(!realModel ? [h("div", { class: "notice info" }, "No real model is connected yet, so the demo model answers. ", h("a", { href: "#modules" }, "Connect a model"))] : []),
+    ...errors.slice(0, 3).map((t) => h("div", { class: "notice" }, `Failed: “${t.text.slice(0, 80)}”. `, h("a", { href: `#traces/${t.id}` }, "See what happened"))),
+  ];
+  return [pageHead("Overview", "What Ten druhý did today and what needs your attention."),
+    h("div", { class: "panel" }, h("div", { class: "today" }, ring,
+      h("div", { class: "section" },
+        h("div", { class: "figures" },
+          h("div", { class: "figure" }, h("b", {}, today.length), h("span", {}, "requests today")),
+          h("div", { class: "figure" }, h("b", {}, avg !== null ? `${(avg / 1000).toFixed(1)} s` : "–"), h("span", {}, "typical answer (fast agents)")),
+          h("div", { class: "figure" }, h("b", {}, errors.length), h("span", {}, "failed requests"))),
+        chans.length ? h("div", { class: "legend" }, chans.map(([c, n], i) => h("span", {}, h("i", { style: `background:${CH_COLORS[i % CH_COLORS.length]}` }), `${c} ${n}`))) : h("p", { class: "muted" }, "No requests yet today.")))),
+    attentionItems.length ? h("section", { class: "section" }, h("h2", {}, "Needs attention"), attentionItems) : null,
+    h("section", { class: "section" }, h("h2", {}, "How requests are answered"),
+      h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Agent", "Model", "Answers", "Hands over to"].map((x) => h("th", {}, x)))),
+        h("tbody", {}, agents.map((a) => h("tr", {}, h("td", {}, h("b", {}, a.name || a.id)), h("td", {}, `${a.provider} · ${a.model}`),
+          h("td", {}, a.mode === "async" ? "later, by itself" : "right away"), h("td", {}, a.handoffTo ? (agents.find((x) => x.id === a.handoffTo)?.name ?? a.handoffTo) : "–")))))),
+      h("p", { class: "small" }, h("a", { href: "#rules" }, "Routing rules decide which agent answers what."))),
+    h("section", { class: "section" }, h("h2", {}, "Latest requests"),
+      h("div", { class: "tbl" }, h("table", {}, h("tbody", {}, turns.slice(0, 8).map((t) => h("tr", { class: "click", onclick: () => { location.hash = `traces/${t.id}`; } },
+        h("td", { class: "small muted" }, new Date(t.created).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })), h("td", {}, t.channel), h("td", {}, t.text.slice(0, 70)),
+        h("td", {}, (t.answer ?? "").slice(0, 70)), h("td", {}, h("span", { class: `chip ${t.status}` }, t.status))))))))];
+}
+
+// Docs: the repo's docs/ folder, rendered here
+async function pageDocs(name) {
+  const list = await api("GET", "/v1/docs");
+  const file = name || "getting-started.md";
+  const text = await fetch(`/admin/api/docs/${file}`, { headers: KEY ? { authorization: `Bearer ${KEY}` } : {} }).then((r) => r.ok ? r.text() : "# Not found");
+  return [h("div", { class: "grid2", style: "grid-template-columns: 220px minmax(0, 1fr); align-items: start" },
+    h("nav", { class: "docnav", "aria-label": "Docs" }, h("h2", {}, "Docs"), list.map((d) => h("a", { href: `#docs/${d.name}`, style: d.name === file ? "font-weight:700" : null }, d.title))),
+    h("article", { class: "doc" }, markdown(text)))];
+}
+/** A small Markdown renderer for the docs: headings, paragraphs, lists, code, tables, links, bold, inline code */
+function markdown(src) {
+  const out = []; const lines = src.replace(/\r/g, "").split("\n"); let i = 0;
+  const inline = (t) => { const el = h("span"); el.innerHTML = t.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<i>$1</i>")
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, txt, href) => `<a href="${/^[\w-]+\.md$/.test(href) ? `#docs/${href}` : href.replace(/"/g, "")}"${/^https?:/.test(href) ? ' target="_blank" rel="noopener"' : ""}>${txt}</a>`);
+    return el; };
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const code = []; i++; while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]); i++; out.push(h("pre", {}, code.join("\n"))); continue; }
+    const hd = l.match(/^(#{1,3}) (.+)/); if (hd) { out.push(h(`h${hd[1].length}`, {}, inline(hd[2]))); i++; continue; }
+    if (/^\|/.test(l)) { const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]); const cells = (r) => r.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      out.push(h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, cells(rows[0]).map((c) => h("th", {}, inline(c))))), h("tbody", {}, rows.slice(2).map((r) => h("tr", {}, cells(r).map((c) => h("td", {}, inline(c))))))))); continue; }
+    if (/^\s*([-*]|\d+\.) /.test(l)) { const ordered = /^\s*\d+\./.test(l); const items = []; while (i < lines.length && /^\s*([-*]|\d+\.) /.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*]|\d+\.) /, ""));
+      out.push(h(ordered ? "ol" : "ul", {}, items.map((t) => h("li", {}, inline(t))))); continue; }
+    if (/^>/.test(l)) { const q = []; while (i < lines.length && /^>/.test(lines[i])) q.push(lines[i++].replace(/^> ?/, "")); out.push(h("div", { class: "notice info" }, inline(q.join(" ")))); continue; }
+    if (!l.trim()) { i++; continue; }
+    const para = []; while (i < lines.length && lines[i].trim() && !/^(#|```|\||\s*([-*]|\d+\.) |>)/.test(lines[i])) para.push(lines[i++]);
+    out.push(h("p", {}, inline(para.join(" "))));
+  }
+  return out;
+}
+
+// House map data
+async function pageHouse() {
+  const house = await api("GET", "/v1/m/house-map/house").catch(() => null);
+  if (!house) return [pageHead("House map", "Turn on the House map module (Modules) first.")];
+  const floors = house.FLOORS ?? [];
+  return [pageHead("House map", "The plan the map draws: floors, rooms (rectangles in plan units, linked to Home Assistant areas), lamps at their positions, blinds, appliances and the robot vacuum. New lamps and blinds in a mapped area appear on the map by themselves; move them to their real spot here.", {
+      actions: [h("a", { href: "/map/", target: "_blank" }, h("button", {}, "Open the map"))] }),
+    h("div", { class: "panel" }, h("div", { class: "figures", style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px" },
+      h("div", { class: "figure" }, h("b", {}, floors.length), h("span", {}, "floors")),
+      h("div", { class: "figure" }, h("b", {}, floors.reduce((a, f) => a + (f.rooms?.length ?? 0), 0)), h("span", {}, "rooms")),
+      h("div", { class: "figure" }, h("b", {}, floors.reduce((a, f) => a + (f.rooms ?? []).reduce((b, r) => b + (r.lights?.length ?? 0), 0), 0)), h("span", {}, "lamps")))),
+    h("section", { class: "section" }, h("h2", {}, "Plan data"),
+      h("p", { class: "sub" }, "W and H are the size of one floor in plan units. Each room has rect [x, y, width, height], areas (Home Assistant area ids), lights [{id, x, y}], covers and switches. INFO lists appliances shown in room cards."),
+      h("textarea", { id: "house-json", class: "code", rows: 24 }, JSON.stringify(house, null, 2)),
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => guard(async () => { await api("PUT", "/v1/m/house-map/house", readJson("house-json")); }, "Plan saved. The map updates in a few seconds.") }, "Save plan")))];
 }
 
 // Notifications
@@ -467,7 +647,7 @@ async function setLang(l) {
 }
 
 // ---------- router ----------
-const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, custom: pageCustom, reminders: pageReminders, whatsapp: pageWhatsapp, profile: pageProfile };
+const ROUTES = { home: pageHome, docs: pageDocs, house: pageHouse, try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, custom: pageCustom, reminders: pageReminders, whatsapp: pageWhatsapp, profile: pageProfile };
 let proxyChecked = false, proxyOk = false, prefsLoaded = false;
 async function render() {
   if (!proxyChecked) {
@@ -477,10 +657,15 @@ async function render() {
   }
   if (!KEY && !proxyOk) { $app.replaceChildren(login()); return; }
   if (!prefsLoaded) { prefsLoaded = true; try { const p = await api("GET", "/v1/prefs"); if (p.lang) LANG = p.lang; } catch {} document.documentElement.lang = LANG; }
-  const [page, arg] = (location.hash.slice(1) || "try").split("/");
-  const fn = ROUTES[page] ?? pageTry;
+  const [page, arg] = (location.hash.slice(1) || "home").split("/");
+  const fn = ROUTES[page] ?? pageHome;
   $app.replaceChildren(shell(page, h("p", { class: "muted" }, "Loading…")));
-  try { const content = await fn(arg); $app.replaceChildren(shell(page in ROUTES ? page : "try", content)); }
+  try {
+    const mods = await api("GET", "/v1/modules").catch(() => []);
+    const on = new Set(mods.filter((m) => m.enabled).map((m) => m.id));
+    attention = mods.filter((m) => on.has(m.id) && m.missing?.length).length;
+    const content = await fn(arg); $app.replaceChildren(shell(page in ROUTES ? page : "home", content));
+  }
   catch (e) { $app.replaceChildren(shell(page, [h("h1", {}, "Something went wrong"), h("p", {}, e.message)])); }
 }
 addEventListener("hashchange", render);
