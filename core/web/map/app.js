@@ -132,7 +132,7 @@ function buildFloors() {
       }
       const [lx, ly] = r.label;
       const rot = r.vertical ? `rotate(-90 ${lx} ${ly})` : PLAIN ? "" : `rotate(${((lx * 7 + ly) % 5) - 2} ${lx} ${ly})`;
-      const label = el("text", { x: lx, y: ly, class: "room-label" + (r.short || w < 240 ? " small" : ""), transform: rot, "data-fit": String((r.vertical ? h : w) - 28) }, g);
+      const label = el("text", { x: lx, y: ly, class: "room-label" + (r.short || r.vertical || w < 240 ? " small" : ""), transform: rot, "data-fit": String((r.vertical ? h : w) - 28) }, g);
       label.textContent = w < 240 && r.short ? r.short : r.name;
       g.addEventListener("click", () => openSheet(f, r));
       rooms[r.id] = g;
@@ -887,9 +887,11 @@ function unclutter() {
       t.setAttribute("transform", t.dataset.rot);
       const vertical = /rotate\(-90/.test(t.dataset.rot);
       const base = t.getBoundingClientRect();
-      const clear = (r) => !lamps.some((l) => hit(r, l)) && !placed.some((p) => hit(r, p));
+      const room = t.closest("g")?.querySelector(".room-shape")?.getBoundingClientRect();
+      const inside = (r) => !room || (r.left >= room.left + 2 && r.right <= room.right - 2 && r.top >= room.top + 2 && r.bottom <= room.bottom - 2);
+      const clear = (r) => inside(r) && !lamps.some((l) => hit(r, l)) && !placed.some((p) => hit(r, p));
       let best = 0;
-      if (!clear(base)) {
+      if (!(!lamps.some((l) => hit(base, l)) && !placed.some((p) => hit(base, p)))) {
         for (const d of [14, -14, 24, -24, 34, -34, 46, -46, 60, -60]) {
           const px = d * k;
           const r = vertical ? { left: base.left + px, right: base.right + px, top: base.top, bottom: base.bottom } : { left: base.left, right: base.right, top: base.top + px, bottom: base.bottom + px };
