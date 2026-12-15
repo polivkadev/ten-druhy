@@ -47,3 +47,6 @@
 [data-skin="plain"] .ask-log .bot { border: 1px solid #d8dfda; background: #fff; }
 [data-skin="plain"] .ask-form input, [data-skin="plain"] .ask-form button { font-size: 15px; border-width: 1px; border-radius: 8px; }
 [data-skin="plain"] .ask-form .ask-send { background: var(--accent); border-color: var(--accent); }
+
+[data-skin="plain"] .side-cal, [data-skin="plain"] .ask-panel.docked { background: var(--card, #fff); border: 1px solid var(--rule, #D6DDD8); box-shadow: none; }
+[data-skin="plain"] .side-cal h3 { font-family: var(--gothic); font-size: 19px; }

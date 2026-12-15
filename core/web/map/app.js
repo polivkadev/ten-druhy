@@ -430,7 +430,27 @@ function openRobot(refresh = false) {
   $("#sheet").hidden = false;
 }
 
+// ---------- wide screens: a side column with the calendar and the assistant; floors pulled together ----------
+const WIDE = matchMedia("(min-width: 1180px)");
+let lastAgenda = "";
+function renderSide() {
+  const side = $("#side");
+  if (!side) return;
+  if (!WIDE.matches) return;
+  const html = agendaHtml();
+  if (html !== lastAgenda) { lastAgenda = html; $("#side-cal").innerHTML = html; }
+}
+function layoutFloors() {
+  const floors = [...document.querySelectorAll("#floors .floor svg")];
+  floors.forEach((svg, i) => svg.setAttribute("preserveAspectRatio",
+    WIDE.matches || matchMedia("(min-width: 821px)").matches ? (floors.length === 2 ? (i === 0 ? "xMaxYMid meet" : "xMinYMid meet") : "xMidYMid meet") : "xMidYMid meet"));
+  document.dispatchEvent(new Event("td-layout"));
+}
+addEventListener("resize", layoutFloors);
+WIDE.addEventListener("change", () => { lastAgenda = ""; layoutFloors(); renderSide(); });
+
 function render() {
+  renderSide();
   // lamps and lit rooms
   for (const f of FLOORS) {
     const fe = floorEls[f.id];
@@ -585,6 +605,10 @@ function agendaNow() {
 }
 function openAgenda() {
   openRoom = null; openWhat = { kind: "agenda" };
+  $("#sheet-body").innerHTML = agendaHtml();
+  $("#sheet").hidden = false;
+}
+function agendaHtml() {
   const today = new Date(), tomorrow = new Date(Date.now() + 864e5);
   const fmtDay = (k) => new Date(k + "T12:00").toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" });
   const daysTo = (k) => Math.round((new Date(k + "T00:00") - new Date(dayKey(today) + "T00:00")) / 864e5);
@@ -599,8 +623,7 @@ function openAgenda() {
   const soon = agenda.filter((e) => e.kind === "holidays" || e.kind === "school");
   if (soon.length) html += `<h4>Brzy</h4>` + soon.map((e) => { const n = daysTo(evDay(e));
     return `<div class="row"><span class="name">${e.kind === "school" ? "🎒 " : "✦ "}${esc(e.summary)}</span><span class="val">${n <= 0 ? "teď" : n === 1 ? "zítra" : `za ${n} dní`}</span></div>`; }).join("");
-  $("#sheet-body").innerHTML = html;
-  $("#sheet").hidden = false;
+  return html;
 }
 $("#status").addEventListener("click", (e) => { if (e.target.closest("#cal-open")) openAgenda(); });
 
@@ -783,6 +806,7 @@ function connect() {
         layoutKey = JSON.stringify(m.layout);
         FLOORS = m.layout;
         buildFloors();
+        layoutFloors();
       }
       unplaced = m.unplaced ?? [];
     } else if (m.type === "agenda") {
@@ -840,6 +864,12 @@ document.fonts?.ready.then(fitLabels);
       <button type="button" class="ask-mic" aria-label="Mluvit">🎤</button><button type="submit" class="ask-send">Poslat</button></form>
     <label class="ask-speak"><input type="checkbox"> číst odpovědi nahlas</label>`;
   document.body.append(btn, panel);
+  const dock = () => {
+    const slot = document.getElementById("side-ask");
+    if (WIDE.matches && slot) { slot.append(panel); panel.hidden = false; btn.hidden = true; panel.classList.add("docked"); }
+    else { document.body.append(panel); panel.classList.remove("docked"); panel.hidden = true; btn.hidden = false; }
+  };
+  dock(); WIDE.addEventListener("change", dock);
   const log = panel.querySelector(".ask-log"), form = panel.querySelector("form"), input = form.querySelector("input"), mic = panel.querySelector(".ask-mic");
   const speak = panel.querySelector(".ask-speak input");
   try { speak.checked = localStorage.getItem("td-speak") === "1"; } catch {}
@@ -847,8 +877,9 @@ document.fonts?.ready.then(fitLabels);
   const openRoom = () => document.querySelector("#sheet:not([hidden]) h2, #sheet:not([hidden]) h3")?.textContent?.trim() || "";
   const add = (who, text) => { log.querySelector(".ask-hint")?.remove(); const p = document.createElement("p"); p.className = `msg ${who}`; p.textContent = text; log.append(p); log.scrollTop = log.scrollHeight; return p; };
   const open = () => { panel.hidden = false; btn.hidden = true; const r = openRoom(); panel.querySelector(".ask-room").textContent = r ? `· ${r}` : ""; input.focus(); };
+  new MutationObserver(() => { if (panel.classList.contains("docked")) { const r = openRoom(); panel.querySelector(".ask-room").textContent = r ? `· ${r}` : ""; } }).observe(document.getElementById("sheet"), { attributes: true, attributeFilter: ["hidden"] });
   btn.onclick = open;
-  panel.querySelector(".close").onclick = () => { panel.hidden = true; btn.hidden = false; };
+  panel.querySelector(".close").onclick = () => { if (panel.classList.contains("docked")) return; panel.hidden = true; btn.hidden = false; };
   async function ask(text) {
     if (!text.trim()) return;
     add("me", text); const wait = add("bot", "…");
@@ -896,3 +927,27 @@ document.fonts?.ready.then(fitLabels);
     r.onresult = (e) => ask(e.results[0][0].transcript); r.onend = () => mic.classList.remove("rec"); r.start();
   };
 })();
+
+// ---------- the menu: on the main address the map is Ten druhý's front page; admins get the rest from here ----------
+fetch(BASE + "/api/me").then((r) => r.json()).then((me) => {
+  if (!me.admin) return;
+  const MENU = [["", [["home", "Přehled"], ["try", "Vyzkoušet"], ["traces", "Aktivita"]]],
+    ["Mozek", [["agents", "Agenti"], ["rules", "Pravidla"], ["personas", "Persony"]]],
+    ["Schopnosti", [["tools", "Nástroje"], ["custom", "Vlastní nástroje"], ["reminders", "Připomínky"]]],
+    ["Spojení", [["endpoints", "Endpointy"], ["whatsapp", "WhatsApp"]]],
+    ["Dům", [["notifications", "Upozornění"], ["house", "Plán domu"]]],
+    ["Systém", [["users", "Lidé a klíče"], ["modules", "Moduly"], ["profile", "Profil"], ["docs", "Dokumentace"]]]];
+  const btn = document.createElement("button");
+  btn.className = "menu-btn"; btn.type = "button"; btn.setAttribute("aria-label", "Menu"); btn.setAttribute("aria-expanded", "false");
+  btn.innerHTML = "<span></span><span></span><span></span>";
+  const nav = document.createElement("nav");
+  nav.className = "drawer"; nav.hidden = true; nav.setAttribute("aria-label", "Ten druhý");
+  nav.innerHTML = `<div class="drawer-head"><span class="ask-ring" aria-hidden="true"></span><b>Ten druhý</b></div>` +
+    MENU.map(([g, items]) => (g ? `<div class="drawer-group">${g}</div>` : "") + items.map(([id, label]) => `<a href="/admin/#${id}">${label}</a>`).join("")).join("") +
+    "";
+  const shade = document.createElement("div"); shade.className = "drawer-shade"; shade.hidden = true;
+  const set = (open) => { nav.hidden = !open; shade.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
+  btn.onclick = () => set(nav.hidden); shade.onclick = () => set(false);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
+  document.body.append(btn, shade, nav);
+}).catch(() => {});

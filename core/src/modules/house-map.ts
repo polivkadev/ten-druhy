@@ -237,7 +237,11 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
   if (base && url.pathname === base) return Response.redirect(new URL(base + "/" + url.search, url).toString(), 302);
   const path = url.pathname.slice(base.length).replace(/^\/+/, "");
   if (path === "ws") return server.upgrade(req, { data: { app: houseMap } }) ? undefined : new Response("upgrade failed", { status: 400 });
-  if (path === "api/me") return json({ user: req.headers.get("remote-name") ?? req.headers.get("remote-user") ?? null, control: canControl(req, config) });
+  if (path === "api/me") {
+    const proxied = !!process.env.TD_PROXY_SECRET && req.headers.get("x-td-proxy") === process.env.TD_PROXY_SECRET;
+    const groups = proxied ? String(req.headers.get("remote-groups") ?? "").split(",").map((g) => g.trim()) : [];
+    return json({ user: req.headers.get("remote-name") ?? req.headers.get("remote-user") ?? null, control: canControl(req, config), admin: groups.includes("admins") && base !== "" });
+  }
   if (path === "house.js") return new Response(houseModule(data()), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
   if (path === "api/call" && req.method === "POST") {
     if (!canControl(req, config)) return json({ error: "Na ovládání nemáš oprávnění." }, 403);

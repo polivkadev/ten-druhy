@@ -1,6 +1,7 @@
 // Czech for the admin UI. Keys are the English texts; anything missing stays English.
 // The page is translated after each render (text, placeholders, labels), so templates stay simple.
 export const CS = {
+  "Back to the house map": "Zpátky na mapu domu",
   "Overview": "Přehled",
   "Activity": "Aktivita",
   "Brain": "Mozek",

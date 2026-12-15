@@ -58,7 +58,7 @@ function shell(page, content) {
         g.items.map(([id, name]) => h("a", { href: `#${id}`, class: page === id ? "on" : "", "aria-current": page === id ? "page" : null },
           name, id === "modules" && attention ? h("span", { class: "badge", title: "Modules that need setup" }, attention) : null)))),
       h("div", { class: "foot" },
-        h("a", { href: "/map/", target: "_blank" }, "Open the house map"),
+        h("a", { href: "/map/" }, "Back to the house map"),
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); setLang(LANG === "cs" ? "en" : "cs"); } }, LANG === "cs" ? "English" : "Čeština"),
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); logout(); } }, "Sign out"))),
     h("main", {}, content));
