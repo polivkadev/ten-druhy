@@ -18,27 +18,33 @@ if (!process.env.TD_ADMIN_KEY && keyCount(app.db) === 0) {
 }
 
 const handler = makeHandler(app, { adminKey: process.env.TD_ADMIN_KEY });
-/** A module that serves this request's hostname (hostApp), if any */
-function hostAppFor(req: Request) {
+/** The web app module (and its mount path) that serves this request, if any */
+function webAppFor(req: Request): { m: import("./types.ts").Module; base: string } | null {
   const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").split(":")[0];
-  for (const m of app.registry.enabled()) if (m.hostApp && m.hostApp.hosts(app.registry.config(m)).includes(host)) return m;
+  const path = new URL(req.url).pathname;
+  for (const m of app.registry.enabled()) {
+    if (!m.webApp) continue;
+    if (m.webApp.hosts?.(app.registry.config(m)).includes(host)) return { m, base: "" };
+    const pre = m.webApp.prefix;
+    if (pre && (path === pre || path.startsWith(pre + "/"))) return { m, base: pre };
+  }
   return null;
 }
 const server = Bun.serve({
   port, hostname: process.env.TD_HOST ?? "0.0.0.0",
   async fetch(req, srv) {
-    const m = hostAppFor(req);
-    if (m) {
+    const w = webAppFor(req);
+    if (w) {
       const secret = process.env.TD_PROXY_SECRET;
-      if (!secret || req.headers.get("x-td-proxy") !== secret) return new Response("forbidden", { status: 403 });
-      return (await m.hostApp!.fetch(req, srv)) as Response;
+      if (secret && req.headers.get("x-td-proxy") !== secret) return new Response("forbidden", { status: 403 });
+      return (await w.m.webApp!.fetch(req, srv, w.base)) as Response;
     }
     return handler(req);
   },
   websocket: {
-    open(ws) { (ws.data as any)?.app?.hostApp?.websocket?.open?.(ws); },
-    close(ws) { (ws.data as any)?.app?.hostApp?.websocket?.close?.(ws); },
-    message(ws, msg) { (ws.data as any)?.app?.hostApp?.websocket?.message?.(ws, msg); },
+    open(ws) { (ws.data as any)?.app?.webApp?.websocket?.open?.(ws); },
+    close(ws) { (ws.data as any)?.app?.webApp?.websocket?.close?.(ws); },
+    message(ws, msg) { (ws.data as any)?.app?.webApp?.websocket?.message?.(ws, msg); },
   },
 });
 console.log(`Ten druhý ${VERSION} on http://${server.hostname}:${server.port}  ·  modules: ${app.registry.enabled().map((m) => m.id).join(", ")}${app.plugins.length ? `  ·  plugins: ${app.plugins.join(", ")}` : ""}`);

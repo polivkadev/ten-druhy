@@ -113,11 +113,13 @@ export interface Module {
   context?(input: ContextInput, config: Record<string, unknown>): Promise<string | null> | string | null;
   /** HTTP endpoints of the module */
   routes?: Route[];
-  /** Serve whole hostnames with your own handler (HTTP and WebSocket), e.g. a separate web app on its own domain.
-   *  Requests reach it only through the reverse proxy (X-TD-Proxy secret), which also sets Remote-User / Remote-Groups. */
-  hostApp?: {
-    hosts(config: Record<string, unknown>): string[];
-    fetch(req: Request, server: import("bun").Server): Response | undefined | Promise<Response | undefined>;
+  /** A web app with its own server logic (HTTP + WebSocket): mounted at "/" on its own hostnames and under `prefix`
+   *  on the main host. Behind a reverse proxy (TD_PROXY_SECRET set) requests must carry the proxy secret; the proxy also
+   *  sets Remote-User / Remote-Groups. `base` is the mount path ("" or the prefix); upgrade WebSockets with data { app: module }. */
+  webApp?: {
+    hosts?(config: Record<string, unknown>): string[];
+    prefix?: string;
+    fetch(req: Request, server: import("bun").Server, base: string): Response | undefined | Promise<Response | undefined>;
     websocket?: { open?(ws: import("bun").ServerWebSocket<any>): void; close?(ws: import("bun").ServerWebSocket<any>): void; message?(ws: import("bun").ServerWebSocket<any>, msg: string | Buffer): void };
   };
   /** Called once when the app starts (keep a reference to the app, start timers, …) */

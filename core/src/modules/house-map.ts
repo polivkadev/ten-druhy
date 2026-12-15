@@ -1,261 +1,371 @@
-// The house map: floors with an uploaded plan image, rooms drawn as polygons (linked to Home Assistant
-// areas), and devices placed on the plan. Only devices on the map can be controlled from it.
-// State comes from Home Assistant, or from the demo house (entities "demo:<room>").
-// The web app is at /map/; skins are chosen per host (e.g. a parchment look for one domain).
-import { mkdirSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+// The house map: a hand-drawn plan of your home with live Home Assistant state and controls.
+// The front end (core/web/map) draws floors, rooms, lights at their real spots, blinds on the windows, doors,
+// appliances in room cards, the robot vacuum in its room, docks, a calendar note and "done" seals, in a sketchy
+// ink style. The house itself is data (setting `house`), the server keeps a live slice of HA (WebSocket),
+// lets browsers call only the actions the house allows, and adds new lights/blinds from HA areas by itself.
+// Mounted at /map on the main host and at "/" on its own hostnames (skin per host: parchment or plain).
 import type { App } from "../app.ts";
-import type { Module, RouteContext } from "../types.ts";
-import { haClient } from "./home-assistant.ts";
+import type { Module } from "../types.ts";
 
 let app: App | null = null;
-let metaCache: { at: number; data: { night: boolean; events: string[] } } | null = null;
 
-export interface Device {
-  id: string; entity: string; x: number; y: number; kind: "light" | "switch" | "cover" | "sensor" | "media" | "vacuum" | "climate" | "appliance"; label?: string;
-  /** more entities shown in the device's card (phase, progress, finish time, temperatures…) */
-  extra?: string[];
-  /** ask before an action (e.g. the garage door) */
-  confirm?: boolean;
-  /** an HA image entity shown in the card (e.g. the robot vacuum's floor map) */
-  image?: string;
+// ---------- the house data (same shape as Mapa domu's house.js) ----------
+export interface HouseData {
+  W: number; H: number;
+  PEOPLE: { id: string; name: string }[];
+  FLOORS: any[];
+  INFO: Record<string, Record<string, string>>;
+  ROBOT?: any; ROVER_DOCK?: any; DOCK?: any;
+  GLOBAL?: string[];
+  CALENDARS?: [string, string][];
+  IGNORE?: string[];
 }
-export interface Room { id: string; name: string; area?: string; polygon: [number, number][] }
-export interface Floor { id: string; name: string; image?: string | null; width: number; height: number; rooms: Room[]; devices: Device[] }
-export interface House { floors: Floor[] }
+const EMPTY: HouseData = { W: 1000, H: 700, PEOPLE: [], FLOORS: [], INFO: {}, GLOBAL: ["sun.sun"], CALENDARS: [], IGNORE: [] };
+const data = (): HouseData => ({ ...EMPTY, ...(app?.settings.get("house", null as HouseData | null) ?? {}) });
 
-const json = (b: unknown, status = 200) => Response.json(b, { status });
-const house = (): House => app!.settings.get("house", { floors: [] } as House);
-const haOn = () => app!.settings.enabledModules().includes("home-assistant");
-const ha = () => haClient(app!.registry.config(app!.registry.get("home-assistant")!));
-const imageDir = () => join(dirname(process.env.TD_DB ?? "data/ten-druhy.db"), "house");
-
-export function validateHouse(h: unknown): House {
-  const fail = (m: string) => { throw new Error(m); };
-  if (!h || typeof h !== "object" || !Array.isArray((h as House).floors)) fail("house needs floors");
-  const ids = new Set<string>();
-  for (const f of (h as House).floors) {
-    if (!f.id || !f.name || !(f.width > 0) || !(f.height > 0)) fail("each floor needs id, name, width, height");
-    for (const r of f.rooms ?? []) if (!r.id || !Array.isArray(r.polygon) || r.polygon.length < 3) fail(`room ${r.id ?? "?"} needs at least 3 points`);
-    for (const d of f.devices ?? []) {
-      if (!d.id || !d.entity || typeof d.x !== "number" || typeof d.y !== "number") fail("each device needs id, entity, x, y");
-      if (ids.has(d.id)) fail(`device id ${d.id} used twice`);
-      ids.add(d.id);
-    }
+export function mergeLayout(h: HouseData, candidates: { entity_id: string; area_id: string | null }[]) {
+  const out = JSON.parse(JSON.stringify(h.FLOORS));
+  const placed = new Set<string>(h.IGNORE ?? []);
+  for (const f of out) for (const r of f.rooms) { for (const l of r.lights || []) placed.add(l.id); for (const c of r.covers || []) placed.add(c); }
+  const byArea = new Map<string, any>();
+  for (const f of out) for (const r of f.rooms) for (const a of r.areas || []) if (!byArea.has(a)) byArea.set(a, r);
+  const unplaced: string[] = [];
+  const autoLights = new Map<any, string[]>();
+  for (const c of candidates) {
+    if (placed.has(c.entity_id)) continue;
+    const r = c.area_id ? byArea.get(c.area_id) : null;
+    if (!r) { unplaced.push(c.entity_id); continue; }
+    if (c.entity_id.startsWith("light.")) { if (!autoLights.has(r)) autoLights.set(r, []); autoLights.get(r)!.push(c.entity_id); }
+    else (r.covers ??= []).push(c.entity_id);
+    placed.add(c.entity_id);
   }
-  return h as House;
-}
-
-const allDevices = () => house().floors.flatMap((f) => f.devices.map((d) => ({ ...d, floor: f.id })));
-
-/** Current state of every device on the map */
-async function states(): Promise<Record<string, Record<string, unknown>>> {
-  const out: Record<string, Record<string, unknown>> = {};
-  const devices = allDevices();
-  const demo = devices.filter((d) => d.entity.startsWith("demo:"));
-  if (demo.length) {
-    const status = await app!.registry.runTool("house_status", {}, { user: null, channel: "map", sessionId: "map", lang: "en" }).catch(() => null) as any;
-    for (const d of demo) {
-      const r = status?.rooms?.find((x: any) => x.room === d.entity.slice(5));
-      out[d.id] = r ? { state: r.light, on: r.light === "on", temperature: r.temperature } : { state: "unavailable" };
-    }
+  for (const [r, ids] of autoLights) {
+    const [x, y, w, hh] = r.rect;
+    const cols = Math.ceil(Math.sqrt(ids.length)), rows = Math.ceil(ids.length / cols);
+    ids.forEach((id, i) => (r.lights ??= []).push({ id, x: Math.round(x + (w * ((i % cols) + 1)) / (cols + 1)), y: Math.round(y + hh * 0.62 + ((Math.floor(i / cols) - (rows - 1) / 2) * Math.min(90, hh / 4))), auto: true }));
   }
-  const real = devices.filter((d) => !d.entity.startsWith("demo:"));
-  if (real.length && haOn()) {
-    const all = await ha().states().catch(() => []);
-    const by = new Map(all.map((s) => [s.entity_id, s]));
-    for (const d of real) {
-      const s = by.get(d.entity);
-      if (!s) { out[d.id] = { state: "unavailable" }; continue; }
-      const extras = (d.extra ?? []).map((e) => by.get(e)).filter(Boolean).map((x) => ({
-        entity: x!.entity_id, name: x!.attributes.friendly_name ?? x!.entity_id, state: x!.state, ...(x!.attributes.unit_of_measurement ? { unit: x!.attributes.unit_of_measurement } : {}),
-      }));
-      out[d.id] = {
-        state: s.state, on: ["on", "open", "playing", "cleaning", "heat", "run", "running"].includes(String(s.state).toLowerCase()), name: s.attributes.friendly_name,
-        ...(extras.length ? { extras } : {}),
-        ...(s.attributes.brightness !== undefined ? { brightness: Math.round((s.attributes.brightness / 255) * 100) } : {}),
-        ...(s.attributes.unit_of_measurement ? { unit: s.attributes.unit_of_measurement } : {}),
-        ...(s.attributes.current_temperature !== undefined ? { temperature: s.attributes.current_temperature } : {}),
-      };
-    }
-  }
-  return out;
+  return { floors: out, unplaced };
 }
 
-const SERVICES: Record<string, Record<string, [string, string]>> = {
-  light: { toggle: ["light", "toggle"], on: ["light", "turn_on"], off: ["light", "turn_off"] },
-  switch: { toggle: ["switch", "toggle"], on: ["switch", "turn_on"], off: ["switch", "turn_off"] },
-  input_boolean: { toggle: ["input_boolean", "toggle"], on: ["input_boolean", "turn_on"], off: ["input_boolean", "turn_off"] },
-  fan: { toggle: ["fan", "toggle"], on: ["fan", "turn_on"], off: ["fan", "turn_off"] },
-  cover: { open: ["cover", "open_cover"], close: ["cover", "close_cover"], stop: ["cover", "stop_cover"], toggle: ["cover", "toggle"] },
-  media_player: { toggle: ["media_player", "media_play_pause"], off: ["media_player", "turn_off"] },
-  vacuum: { start: ["vacuum", "start"], stop: ["vacuum", "stop"], home: ["vacuum", "return_to_base"] },
-};
-
-async function act(deviceId: string, action: string, value?: number) {
-  const d = allDevices().find((x) => x.id === deviceId);
-  if (!d) throw new Error("that device isn't on the map");
-  if (d.entity.startsWith("demo:")) {
-    const cur = (await states())[d.id]?.on;
-    const on = action === "toggle" ? !cur : action === "on";
-    return app!.registry.runTool("set_light", { room: d.entity.slice(5), on }, { user: null, channel: "map", sessionId: "map", lang: "en" });
-  }
-  if (!haOn()) throw new Error("Home Assistant isn't enabled");
-  const domain = d.entity.split(".")[0];
-  if (action === "brightness" && domain === "light") {
-    await ha().call("light", "turn_on", { entity_id: d.entity, brightness_pct: Math.max(1, Math.min(100, Math.round(Number(value) || 50))) });
-    return { ok: true };
-  }
-  const svc = SERVICES[domain]?.[action];
-  if (!svc) throw new Error(`can't ${action} a ${domain}`);
-  await ha().call(svc[0], svc[1], { entity_id: d.entity });
-  return { ok: true };
+export function watchedEntities(h: HouseData, floors = h.FLOORS) {
+  const ids = new Set<string>([...(h.GLOBAL ?? []), ...h.PEOPLE.map((p) => p.id), ...Object.values(h.ROBOT ?? {}).filter((v) => typeof v === "string") as string[]]);
+  for (const f of floors) for (const r of f.rooms) { for (const l of r.lights || []) ids.add(l.id); for (const c of r.covers || []) ids.add(c); for (const s of r.switches || []) ids.add(s); }
+  for (const i of Object.values(h.INFO)) for (const [k, v] of Object.entries(i)) if (k !== "name" && typeof v === "string") ids.add(v);
+  for (const v of Object.values(h.DOCK?.status ?? {})) ids.add(v as string);
+  for (const v of Object.values(h.ROBOT?.maps ?? {})) ids.add(v as string);
+  for (const [id] of [...(h.DOCK?.selects ?? []), ...(h.DOCK?.switches ?? []), ...(h.DOCK?.buttons ?? [])]) ids.add(id);
+  return ids;
 }
 
-function skinFor(req: Request, config: Record<string, unknown>): string {
+export function allowedActions(h: HouseData, floors = h.FLOORS): Record<string, string[]> {
+  const lights: string[] = [], covers: string[] = [], switches: string[] = [];
+  for (const f of floors) for (const r of f.rooms) { lights.push(...(r.lights || []).map((l: any) => l.id)); covers.push(...(r.covers || [])); switches.push(...(r.switches || [])); }
+  const garage = h.INFO.garage?.cover ? [h.INFO.garage.cover] : [];
+  const vacuums = [h.ROBOT?.vacuum, h.INFO.rover?.vacuum].filter(Boolean) as string[];
+  const tv = h.INFO.tv?.state ? [h.INFO.tv.state] : [];
+  return {
+    "light.toggle": lights, "light.turn_on": lights, "light.turn_off": lights,
+    "cover.open_cover": [...covers, ...garage], "cover.close_cover": [...covers, ...garage], "cover.stop_cover": [...covers, ...garage],
+    "switch.toggle": [...switches, ...(h.INFO.garage?.light ? [h.INFO.garage.light] : []), ...(h.DOCK?.switches ?? []).map(([id]: any) => id)],
+    "vacuum.start": vacuums, "vacuum.return_to_base": vacuums, "vacuum.pause": vacuums,
+    "vacuum.set_fan_speed": h.ROBOT?.vacuum ? [h.ROBOT.vacuum] : [],
+    "vacuum.clean_area": h.ROBOT?.vacuum ? [h.ROBOT.vacuum] : [],
+    "select.select_option": [...(h.DOCK?.selects ?? []).map(([id]: any) => id), ...(h.INFO.rover?.mop ? [h.INFO.rover.mop] : [])],
+    "button.press": (h.DOCK?.buttons ?? []).map(([id]: any) => id),
+    "script.zaluzie_preset_dolu": covers,
+    ...Object.fromEntries(["turn_on", "turn_off", "media_play_pause", "volume_up", "volume_down", "volume_mute"].map((sv) => [`media_player.${sv}`, tv])),
+  };
+}
+
+/** house.js for the browser, generated from the data */
+function houseModule(h: HouseData) {
+  const j = (v: unknown) => JSON.stringify(v ?? null);
+  return `export const W = ${j(h.W)};\nexport const H = ${j(h.H)};\nexport const PEOPLE = ${j(h.PEOPLE)};\nexport const FLOORS = ${j(h.FLOORS)};\n`
+    + `export const INFO = ${j(h.INFO)};\nexport const ROBOT = ${j(h.ROBOT ?? { maps: {}, cleanable: {}, home: {} })};\nexport const ROVER_DOCK = ${j(h.ROVER_DOCK)};\n`
+    + `export const DOCK = ${j(h.DOCK ?? { status: {}, selects: [], switches: [], buttons: [] })};\nexport const GLOBAL = ${j(h.GLOBAL ?? [])};\nexport const CALENDARS = ${j(h.CALENDARS ?? [])};\nexport const IGNORE = new Set(${j(h.IGNORE ?? [])});\n`;
+}
+
+// ---------- the live slice of Home Assistant ----------
+type Slim = { s: string; a: Record<string, unknown>; lc: string };
+const DROP_ATTRS = new Set(["entity_picture", "supported_features", "options", "fan_speed_list", "effect_list", "source_list", "sound_mode_list"]);
+const states = new Map<string, Slim>();
+const clients = new Set<import("bun").ServerWebSocket<unknown>>();
+let layout: any[] = [], unplaced: string[] = [];
+let WATCHED = new Set<string>(); let ALLOWED: Record<string, string[]> = {};
+let haReady = false, ha: WebSocket | null = null, nextId = 1, backoff = 1000;
+const pending = new Map<number, (m: any) => void>();
+let registryTimer: ReturnType<typeof setTimeout> | undefined;
+let lastData = "";
+
+function slim(st: any): Slim {
+  const a: Record<string, unknown> = {};
+  const domain = st.entity_id.split(".")[0];
+  for (const [k, v] of Object.entries(st.attributes ?? {})) {
+    if (DROP_ATTRS.has(k) && !(domain === "select" && k === "options") && !(domain === "vacuum" && k === "fan_speed_list")) continue;
+    a[k] = v;
+  }
+  return { s: st.state, a, lc: st.last_changed };
+}
+function broadcast(msg: unknown) { const t = JSON.stringify(msg); for (const c of clients) c.send(t); }
+const haConf = () => { const m = app!.registry.get("home-assistant"); return m && app!.settings.enabledModules().includes("home-assistant") ? app!.registry.config(m) : null; };
+
+function haSend(msg: Record<string, unknown>): Promise<any> {
+  return new Promise((resolve, reject) => {
+    if (!ha || ha.readyState !== WebSocket.OPEN || !haReady) return reject(new Error("Home Assistant není připojený"));
+    const id = nextId++; pending.set(id, resolve);
+    ha.send(JSON.stringify({ id, ...msg }));
+    setTimeout(() => pending.delete(id) && reject(new Error("timeout")), 15000);
+  });
+}
+async function haRest(path: string) {
+  const c = haConf()!;
+  const r = await fetch(String(c.url).replace(/\/$/, "") + path, { headers: { authorization: `Bearer ${c.token}` } });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r;
+}
+
+async function refresh() {
+  const h = data(); lastData = JSON.stringify(h);
+  let candidates: { entity_id: string; area_id: string | null }[] = [];
+  if (haReady) {
+    const [ents, devs] = await Promise.all([haSend({ type: "config/entity_registry/list" }), haSend({ type: "config/device_registry/list" })]);
+    const devArea = new Map((devs.result ?? []).map((d: any) => [d.id, d.area_id]));
+    candidates = (ents.result ?? []).filter((e: any) => /^(light|cover)\./.test(e.entity_id) && !e.hidden_by && !e.disabled_by && !e.entity_category)
+      .map((e: any) => ({ entity_id: e.entity_id, area_id: (e.area_id ?? devArea.get(e.device_id) ?? null) as string | null }));
+  }
+  const merged = mergeLayout(h, candidates);
+  layout = merged.floors; unplaced = merged.unplaced;
+  WATCHED = watchedEntities(h, layout); ALLOWED = allowedActions(h, layout);
+  if (haReady) {
+    const all = await haSend({ type: "get_states" });
+    states.clear();
+    for (const st of all.result ?? []) if (WATCHED.has(st.entity_id)) states.set(st.entity_id, slim(st));
+  }
+  broadcast(snapshot());
+}
+
+type Ev = { cal: string; kind: string; summary: string; start: string; end: string; allDay: boolean };
+let agenda: Ev[] = [];
+async function loadAgenda() {
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+  const out: Ev[] = [];
+  for (const [cal, kind] of data().CALENDARS ?? []) {
+    const days = kind === "events" ? 2 : kind === "birthdays" ? 7 : 240;
+    const end = new Date(day0.getTime() + days * 864e5);
+    try {
+      const list = await (await haRest(`/api/calendars/${cal}?start=${day0.toISOString()}&end=${end.toISOString()}`)).json() as any[];
+      const evs = list.map((e) => ({ cal, kind, summary: e.summary ?? "", start: e.start.dateTime ?? e.start.date, end: e.end.dateTime ?? e.end.date, allDay: !e.start.dateTime }));
+      out.push(...(kind === "holidays" || kind === "school" ? evs.slice(0, 1) : evs));
+    } catch { /* one calendar down */ }
+  }
+  out.sort((a, b) => a.start.localeCompare(b.start));
+  if (JSON.stringify(out) !== JSON.stringify(agenda)) { agenda = out; broadcast({ type: "agenda", agenda }); }
+}
+
+const MACHINES = ["washer", "dryer", "dishwasher"] as const;
+const done: Record<string, number> = {}, dismissed: Record<string, number> = {};
+function trackDone(entity_id: string, oldS?: string, newS?: string) {
+  const INFO = data().INFO;
+  for (const k of ["washer", "dryer"] as const) if (INFO[k]?.phase === entity_id && newS === "finish" && oldS !== "finish") broadcast({ type: "done", machine: k, done, dismissed });
+  if (INFO.dishwasher?.state === entity_id && newS === "finished" && oldS !== "finished") broadcast({ type: "done", machine: "dishwasher", done, dismissed });
+  for (const k of MACHINES) {
+    if (INFO[k]?.state !== entity_id) continue;
+    if (newS === "run") delete done[k];
+    else if (oldS === "run" && newS && newS !== "pause") { done[k] = Date.now(); broadcast({ type: "done", machine: k, done, dismissed }); }
+  }
+}
+
+let VERSION = "";
+async function version() {
+  if (VERSION) return VERSION;
+  const h = new Bun.CryptoHasher("sha1");
+  for (const f of ["app.js", "style.css", "skin-plain.css", "index.html"]) { const file = Bun.file(new URL(`../../web/map/${f}`, import.meta.url)); if (await file.exists()) h.update(await file.arrayBuffer()); }
+  return (VERSION = h.digest("hex").slice(0, 12));
+}
+function snapshot() { return { type: "snapshot", version: VERSION, agenda, done, dismissed, states: Object.fromEntries(states), ha: haReady, layout, unplaced }; }
+
+function connectHA() {
+  const c = haConf();
+  if (!c?.url || !c?.token) { refresh().catch(() => {}); return; }
+  ha = new WebSocket(String(c.url).replace(/^http/, "ws").replace(/\/$/, "") + "/api/websocket");
+  ha.onmessage = async (ev) => {
+    const m = JSON.parse(String(ev.data));
+    if (m.type === "auth_required") ha!.send(JSON.stringify({ type: "auth", access_token: c.token }));
+    else if (m.type === "auth_ok") {
+      haReady = true; backoff = 1000;
+      await refresh().catch((e) => console.error("house-map refresh:", e));
+      loadAgenda().catch(() => {});
+      await haSend({ type: "subscribe_events", event_type: "state_changed" });
+      for (const e of ["entity_registry_updated", "device_registry_updated", "area_registry_updated"]) await haSend({ type: "subscribe_events", event_type: e });
+    } else if (m.type === "event" && /_registry_updated$/.test(m.event?.event_type)) {
+      clearTimeout(registryTimer); registryTimer = setTimeout(() => refresh().catch(() => {}), 3000);
+    } else if (m.type === "event" && m.event?.event_type === "state_changed") {
+      const { entity_id, new_state } = m.event.data;
+      if (!WATCHED.has(entity_id)) return;
+      if (!new_state) { states.delete(entity_id); broadcast({ type: "state", id: entity_id, st: null }); return; }
+      const s = slim(new_state);
+      trackDone(entity_id, m.event.data.old_state?.state, new_state.state);
+      states.set(entity_id, s); broadcast({ type: "state", id: entity_id, st: s });
+    } else if (m.type === "result" && pending.has(m.id)) { pending.get(m.id)!(m); pending.delete(m.id); }
+  };
+  ha.onclose = () => {
+    if (haReady) broadcast({ type: "ha", ha: false });
+    haReady = false;
+    for (const [, r] of pending) r({ success: false, error: { message: "disconnected" } });
+    pending.clear(); setTimeout(connectHA, backoff); backoff = Math.min(backoff * 2, 30000);
+  };
+  ha.onerror = () => {};
+}
+
+// ---------- HTTP ----------
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+function canControl(req: Request, config: Record<string, unknown>) {
+  if (!process.env.TD_PROXY_SECRET) return true; // no proxy in front (local, demo): everyone may control
+  const groups = (req.headers.get("remote-groups") ?? "").split(",").map((s) => s.trim());
+  const allowed = (config.controlGroups as string[] | undefined) ?? ["family", "admins"];
+  return groups.some((g) => allowed.includes(g));
+}
+function skinFor(req: Request, config: Record<string, unknown>) {
   const url = new URL(req.url);
-  const asked = url.searchParams.get("skin");
-  if (asked) return asked;
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host;
-  const byHost = (config.skinByHost ?? {}) as Record<string, string>;
-  return byHost[host.split(":")[0]] ?? String(config.skin || "plain");
+  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host).split(":")[0];
+  return url.searchParams.get("skin") ?? (config.skinByHost as Record<string, string> | undefined)?.[host] ?? String(config.skin || "parchment");
 }
+const STATIC = new Set(["app.js", "style.css", "skin-plain.css", "vendor/rough.esm.js", "manifest.webmanifest", "icon.svg"]);
 
-/** The sample house of the demo mode: one floor, the demo rooms, a lamp in each */
-export const DEMO_HOUSE: House = {
-  floors: [{
-    id: "ground", name: "Ground floor", image: null, width: 1000, height: 640,
-    rooms: [
-      { id: "kitchen", name: "Kitchen", polygon: [[40, 40], [420, 40], [420, 300], [40, 300]] },
-      { id: "living_room", name: "Living room", polygon: [[420, 40], [960, 40], [960, 360], [420, 360]] },
-      { id: "office", name: "Office", polygon: [[40, 300], [420, 300], [420, 600], [40, 600]] },
-      { id: "bedroom", name: "Bedroom", polygon: [[420, 360], [960, 360], [960, 600], [420, 600]] },
-    ],
-    devices: [
-      { id: "lamp-kitchen", entity: "demo:kitchen", kind: "light", x: 230, y: 170, label: "Kitchen light" },
-      { id: "lamp-living", entity: "demo:living_room", kind: "light", x: 690, y: 200, label: "Living room light" },
-      { id: "lamp-office", entity: "demo:office", kind: "light", x: 230, y: 450, label: "Office light" },
-      { id: "lamp-bedroom", entity: "demo:bedroom", kind: "light", x: 690, y: 480, label: "Bedroom light" },
-    ],
-  }],
-};
-
-async function readBody(req: Request) { try { return await req.json() as Record<string, unknown>; } catch { return null; } }
+async function serve(req: Request, server: import("bun").Server, base: string, config: Record<string, unknown>): Promise<Response | undefined> {
+  const url = new URL(req.url);
+  if (base && url.pathname === base) return Response.redirect(new URL(base + "/" + url.search, url).toString(), 302);
+  const path = url.pathname.slice(base.length).replace(/^\/+/, "");
+  if (path === "ws") return server.upgrade(req, { data: { app: houseMap } }) ? undefined : new Response("upgrade failed", { status: 400 });
+  if (path === "api/me") return json({ user: req.headers.get("remote-name") ?? req.headers.get("remote-user") ?? null, control: canControl(req, config) });
+  if (path === "house.js") return new Response(houseModule(data()), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
+  if (path === "api/call" && req.method === "POST") {
+    if (!canControl(req, config)) return json({ error: "Na ovládání nemáš oprávnění." }, 403);
+    let body: any; try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+    const key = `${body.domain}.${body.service}`;
+    const ids: string[] = [body.entity_id].flat();
+    if (!ALLOWED[key] || !ids.every((id) => ALLOWED[key].includes(id))) return json({ error: `not allowed: ${key}` }, 403);
+    const d: Record<string, unknown> = {};
+    if (key === "light.turn_on" && typeof body.data?.brightness_pct === "number") d.brightness_pct = Math.max(1, Math.min(100, Math.round(body.data.brightness_pct)));
+    if (key === "light.turn_on" && typeof body.data?.color_temp_kelvin === "number") {
+      const a = states.get(ids[0])?.a ?? {};
+      d.color_temp_kelvin = Math.max(Number(a.min_color_temp_kelvin ?? 2000), Math.min(Number(a.max_color_temp_kelvin ?? 6500), Math.round(body.data.color_temp_kelvin)));
+    }
+    const rgb = body.data?.rgb_color;
+    if (key === "light.turn_on" && Array.isArray(rgb) && rgb.length === 3 && rgb.every((v: unknown) => typeof v === "number")) d.rgb_color = rgb.map((v: number) => Math.max(0, Math.min(255, Math.round(v))));
+    if (key === "vacuum.clean_area") {
+      const areas = body.data?.cleaning_area_id;
+      const ok = Object.values(data().ROBOT?.cleanable ?? {}).find((list: any) => Array.isArray(areas) && areas.length && areas.every((a: string) => list.includes(a)));
+      if (!ok) return json({ error: "bad areas" }, 400);
+      d.cleaning_area_id = areas;
+    }
+    if (key === "media_player.volume_mute") d.is_volume_muted = !!body.data?.is_volume_muted;
+    const offered = (attr: string) => ids.every((id) => ((states.get(id)?.a?.[attr] as unknown[]) ?? []).includes(body.data?.[attr === "options" ? "option" : "fan_speed"]));
+    if (key === "select.select_option") { if (!offered("options")) return json({ error: "bad option" }, 400); d.option = body.data.option; }
+    if (key === "vacuum.set_fan_speed") { if (!offered("fan_speed_list")) return json({ error: "bad fan speed" }, 400); d.fan_speed = body.data.fan_speed; }
+    let target: Record<string, unknown> | undefined = { entity_id: ids };
+    if (key === "script.zaluzie_preset_dolu") {
+      const tilt = Number(body.data?.tilt);
+      if (![0, 75].includes(tilt)) return json({ error: "bad tilt" }, 400);
+      Object.assign(d, { targets: ids, tilt }); target = undefined;
+    }
+    try {
+      const r = await haSend({ type: "call_service", domain: body.domain, service: body.service, ...(target ? { target } : {}), service_data: d });
+      return r.success ? json({ ok: true }) : json({ error: r.error?.message ?? "failed" }, 502);
+    } catch (e) { return json({ error: (e as Error).message }, 503); }
+  }
+  if (path === "api/dismiss" && req.method === "POST") {
+    const k = url.searchParams.get("machine") ?? "";
+    if (!(MACHINES as readonly string[]).includes(k)) return json({ error: "no such machine" }, 400);
+    delete done[k]; dismissed[k] = Date.now(); broadcast({ type: "done", done, dismissed });
+    return json({ ok: true });
+  }
+  if (path === "api/robot-map") {
+    const id = (data().ROBOT?.maps ?? {})[url.searchParams.get("floor") ?? ""];
+    if (!id) return json({ error: "no such map" }, 404);
+    try { const r = await haRest(`/api/image_proxy/${id}`); return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") ?? "image/png", "cache-control": "private, max-age=300" } }); }
+    catch { return json({ error: "map unavailable" }, 502); }
+  }
+  if (path === "api/ask" && req.method === "POST") {
+    let body: any; try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+    const text = String(body.text ?? "").trim();
+    if (!text) return json({ error: "text is required" }, 400);
+    const remote = req.headers.get("remote-user");
+    const user = remote && app!.settings.user(remote) ? remote : null;
+    const res = await app!.engine.turn({ channel: String(config.channel || "map"), text, user, session: `map-${remote ?? "guest"}`, context: body.room ? { room: body.room } : undefined });
+    let answer = res.answer;
+    for (const id of [res.status === "pending" ? res.turnId : null, res.followUp].filter(Boolean) as string[]) {
+      for (let i = 0; i < 120; i++) { const t = app!.engine.getTurn(id) as any; if (t && t.status !== "pending" && t.status !== "running") { answer = [answer, t.answer].filter(Boolean).join(" "); break; } await Bun.sleep(500); }
+    }
+    return json({ answer: answer ?? "", agent: res.agent });
+  }
+  if (path === "healthz") return json({ ok: true, ha: haReady });
+  if (path === "" || path === "index.html") {
+    const html = (await Bun.file(new URL("../../web/map/index.html", import.meta.url)).text())
+      .replace("<html", `<html data-skin="${skinFor(req, config).replace(/[^\w-]/g, "")}"`)
+      .replace(/<title>[^<]*<\/title>/, `<title>${String(config.title || "Mapa domu").replace(/[<&]/g, "")}</title>`);
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+  }
+  if (STATIC.has(path)) {
+    const f = Bun.file(new URL(`../../web/map/${path}`, import.meta.url));
+    if (await f.exists()) return new Response(f, { headers: { "cache-control": "no-cache" } });
+  }
+  return new Response("Nenalezeno", { status: 404 });
+}
 
 const houseMap: Module = {
   id: "house-map",
   name: "House map",
-  description: "A live map of your home: upload a floor plan, draw rooms, place devices. View it, control what's on it, and ask the assistant about a room by text or voice. Skins per host.",
+  description: "A hand-drawn live map of your home: lights at their real spots, blinds on the windows, appliances, the robot vacuum, calendar, \"done\" seals; controls limited to what the house allows. Skins: parchment, plain.",
   settings: {
-    skin: { label: "Default skin (plain, parchment)", type: "string", default: "plain" },
+    skin: { label: "Default skin (parchment, plain)", type: "string", default: "parchment" },
     skinByHost: { label: "Skin per host: {\"map.example.com\": \"parchment\"}", type: "json", default: {} },
-    title: { label: "Title on the map", type: "string", default: "" },
+    hosts: { label: "Own hostnames that show the map at / (e.g. map.example.com)", type: "json", default: [] },
+    title: { label: "Title", type: "string", default: "Mapa domu" },
+    controlGroups: { label: "Proxy groups that may control (Remote-Groups)", type: "json", default: ["family", "admins"] },
     channel: { label: "Channel for questions asked on the map", type: "string", default: "map" },
-    calendarScript: { label: "HA script that returns calendar events for the footer (optional)", type: "string", default: "" },
   },
-  init(a) {
+  async init(a) {
     app = a;
+    await version();
+    if (!a.settings.enabledModules().includes("house-map")) return;
     if (!a.settings.get("house", null) && a.settings.enabledModules().includes("demo-house")) a.settings.set("house", DEMO_HOUSE);
+    connectHA();
+    // the house data changed (admin edited it): rebuild the layout and push it
+    setInterval(() => { if (JSON.stringify(data()) !== lastData) refresh().catch(() => {}); }, 5000).unref?.();
+    setInterval(() => { if (haReady) loadAgenda().catch(() => {}); }, 600_000).unref?.();
+    setInterval(() => { for (const k of Object.keys(done)) if (Date.now() - done[k] > 2 * 3600e3) delete done[k]; }, 60e3).unref?.();
+  },
+  webApp: {
+    prefix: "/map",
+    hosts: (config) => (config.hosts as string[] | undefined) ?? [],
+    fetch: (req, server, base) => serve(req, server, base, app!.registry.config(houseMap)),
+    websocket: {
+      open(ws) { clients.add(ws); ws.send(JSON.stringify(snapshot())); },
+      close(ws) { clients.delete(ws); },
+    },
   },
   routes: [
-    {
-      method: "GET", path: "/config", auth: "channel",
-      handle: (req, ctx: RouteContext) => json({
-        house: house(), skin: skinFor(req, ctx.config), title: ctx.config.title || "", channel: ctx.config.channel || "map",
-        users: app!.settings.users().map(({ id, name }) => ({ id, name })),
-        stt: app!.settings.enabledModules().includes("gemini"), canEdit: ctx.key?.role === "admin",
-      }),
-    },
-    {
-      method: "PUT", path: "/house", auth: "admin",
-      async handle(req) {
-        const b = await readBody(req);
-        try { app!.settings.set("house", validateHouse(b)); } catch (e) { return json({ error: (e as Error).message }, 400); }
-        return json({ ok: true });
-      },
-    },
-    { method: "GET", path: "/state", auth: "channel", handle: async () => json(await states()) },
-    {
-      // night or day (sun.sun) and a calendar line (today, tomorrow) for the map's footer
-      method: "GET", path: "/meta", auth: "channel",
-      async handle(_req, ctx) {
-        if (metaCache && Date.now() - metaCache.at < 300_000) return json(metaCache.data);
-        let night = false, events: string[] = [];
-        if (haOn()) {
-          const sun = await ha().state("sun.sun").catch(() => null);
-          night = sun?.state === "below_horizon";
-          const script = ctx.config.calendarScript as string | undefined;
-          if (script) {
-            const r: any = await ha().callWithResponse("script", script.replace(/^script\./, ""), { start_in_days: 0, days: 2 }).catch(() => null);
-            const list: any[] = r?.events ?? r?.udalosti ?? (Array.isArray(r) ? r : []);
-            events = list.slice(0, 8).map((e) => `${e.start ? String(e.start).slice(11, 16).replace(/^$/, "") : ""} ${e.summary ?? e.nazev ?? e.title ?? ""}`.trim()).filter(Boolean);
-          }
-        } else {
-          const h = new Date().getHours(); night = h < 7 || h >= 18;
-        }
-        metaCache = { at: Date.now(), data: { night, events } };
-        return json(metaCache.data);
-      },
-    },
-    {
-      method: "POST", path: "/action", auth: "channel",
-      async handle(req) {
-        const b = await readBody(req);
-        try { return json(await act(String(b?.device ?? ""), String(b?.action ?? "toggle"), typeof b?.value === "number" ? b.value : undefined)); }
-        catch (e) { return json({ error: (e as Error).message }, 400); }
-      },
-    },
-    {
-      // a device's HA image (e.g. a vacuum's map), proxied so the browser needs no HA token
-      method: "GET", path: "/devices/:id/image", auth: "channel",
-      async handle(_req, ctx) {
-        const d = allDevices().find((x) => x.id === ctx.params.id);
-        if (!d?.image || !haOn()) return json({ error: "no image" }, 404);
-        const c = app!.registry.config(app!.registry.get("home-assistant")!);
-        const r = await fetch(`${String(c.url).replace(/\/$/, "")}/api/image_proxy/${encodeURIComponent(d.image)}`, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(10_000) });
-        if (!r.ok) return json({ error: `HA ${r.status}` }, 502);
-        return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") ?? "image/png", "cache-control": "no-store" } });
-      },
-    },
-    {
-      method: "PUT", path: "/floors/:id/image", auth: "admin",
-      async handle(req, ctx) {
-        const type = req.headers.get("content-type") ?? "";
-        const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg" }[type.split(";")[0]];
-        if (!ext) return json({ error: "send a PNG, JPEG, WebP or SVG image" }, 400);
-        const buf = await req.arrayBuffer();
-        if (buf.byteLength > 15 * 1024 * 1024) return json({ error: "the image is larger than 15 MB" }, 413);
-        const id = ctx.params.id.replace(/[^\w-]/g, "");
-        mkdirSync(imageDir(), { recursive: true });
-        await Bun.write(join(imageDir(), `${id}.${ext}`), buf);
-        const h = house();
-        const f = h.floors.find((x) => x.id === id);
-        if (f) { f.image = `${id}.${ext}`; app!.settings.set("house", h); }
-        return json({ ok: true, image: `${id}.${ext}` });
-      },
-    },
-    {
-      method: "GET", path: "/floors/:id/image", auth: "channel",
-      async handle(_req, ctx) {
-        const f = house().floors.find((x) => x.id === ctx.params.id);
-        const file = f?.image ? join(imageDir(), f.image.replace(/[^\w.-]/g, "")) : "";
-        if (!file || !existsSync(file)) return json({ error: "no image" }, 404);
-        return new Response(Bun.file(file));
-      },
-    },
-    {
-      method: "GET", path: "/ha", auth: "admin",
-      async handle() {
-        if (!haOn()) return json({ areas: [], entities: [] });
-        const [all, areas] = await Promise.all([ha().states(), ha().areas().catch(() => ({ byEntity: new Map<string, string>(), names: new Map<string, string>() }))]);
-        return json({
-          areas: [...new Set(areas.names.values())].sort(),
-          entities: all.filter((s) => Object.keys(SERVICES).includes(s.entity_id.split(".")[0]) || s.entity_id.startsWith("sensor."))
-            .map((s) => ({ entity_id: s.entity_id, name: s.attributes.friendly_name ?? s.entity_id, area: areas.byEntity.get(s.entity_id) ?? null })),
-        });
-      },
-    },
+    { method: "GET", path: "/house", auth: "admin", handle: () => json(data()) },
+    { method: "PUT", path: "/house", auth: "admin", async handle(req) {
+      const b = await req.json().catch(() => null) as HouseData | null;
+      if (!b || !Array.isArray(b.FLOORS) || !(b.W > 0) || !(b.H > 0) || typeof b.INFO !== "object") return json({ error: "a house needs W, H, FLOORS and INFO" }, 400);
+      for (const f of b.FLOORS) for (const r of f.rooms ?? []) if (!Array.isArray(r.rect) || r.rect.length !== 4) return json({ error: `room ${r.id ?? "?"} needs rect [x, y, w, h]` }, 400);
+      app!.settings.set("house", b);
+      return json({ ok: true });
+    } },
   ],
+};
+
+/** The demo house: one floor, four rooms, a lamp in each (drawn without live state when there's no Home Assistant) */
+export const DEMO_HOUSE: HouseData = {
+  W: 1000, H: 640, PEOPLE: [], INFO: {}, GLOBAL: ["sun.sun"], CALENDARS: [], IGNORE: [],
+  FLOORS: [{ id: "ground", name: "Ground floor", rooms: [
+    { id: "kitchen", areas: ["kitchen"], name: "Kitchen", rect: [0, 0, 400, 300], label: [200, 120], lights: [{ id: "light.kitchen", x: 200, y: 180 }] },
+    { id: "living", areas: ["living_room"], name: "Living room", rect: [400, 0, 600, 360], label: [700, 140], lights: [{ id: "light.living_room", x: 700, y: 220 }] },
+    { id: "office", areas: ["office"], name: "Office", rect: [0, 300, 400, 340], label: [200, 420], lights: [{ id: "light.office", x: 200, y: 500 }] },
+    { id: "bedroom", areas: ["bedroom"], name: "Bedroom", rect: [400, 360, 600, 280], label: [700, 450], lights: [{ id: "light.bedroom", x: 700, y: 540 }] },
+  ], windows: [{ x1: 80, x2: 320, wall: "garden" }], doors: [{ x1: 450, x2: 560, wall: "street", kind: "front" }], walls: [] }],
 };
 
 export default houseMap;
