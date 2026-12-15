@@ -35,7 +35,7 @@ function readJson(id) { const v = document.getElementById(id).value.trim(); retu
 // ---------- pages ----------
 const PAGES = [
   ["try", "Try it"], ["traces", "Traces"], ["agents", "Agents"], ["rules", "Routing rules"], ["personas", "Personas"],
-  ["tools", "Tools"], ["modules", "Modules"], ["notifications", "Notifications"], ["users", "Users & keys"], ["endpoints", "Endpoints"], ["whatsapp", "WhatsApp (linked)"], ["profile", "Profile"],
+  ["tools", "Tools"], ["modules", "Modules"], ["notifications", "Notifications"], ["users", "Users & keys"], ["endpoints", "Endpoints"], ["custom", "Custom tools"], ["reminders", "Reminders"], ["whatsapp", "WhatsApp (linked)"], ["profile", "Profile"],
 ];
 
 function shell(page, content) {
@@ -372,6 +372,59 @@ async function pageEndpoints() {
       h("div", {}, h("button", { onclick: () => guard(async () => { const v = readJson("ep-secrets"); if (!v || typeof v !== "object") throw new Error("Enter a JSON object."); await api("PUT", "/v1/settings/modules.endpoints", { value: { endpoints: eps, secrets: v } }); secretsBox.value = ""; }, "Secrets saved") }, "Save secrets")))];
 }
 
+// Custom tools + MCP servers
+const TOOL_EXAMPLES = {
+  http: { name: "my_api", description: "What it does, for the model", kind: "read", type: "http", parameters: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+    http: { url: "https://api.example.com/search", method: "POST", headers: { authorization: "Bearer {{secret.API_TOKEN}}" }, body: "{\"q\": {{args.q|json}}}", result: "items" } },
+  ha: { name: "garage_toggle", description: "Open or close the garage door", kind: "confirm", summary: "toggle the garage door", type: "ha", ha: { service: "cover.toggle", data: { entity_id: "cover.garage_door" } } },
+  command: { name: "print_file", description: "Print a PDF from the notes folder", kind: "confirm", summary: "print {{args.file}}", type: "command", parameters: { type: "object", properties: { file: { type: "string" } }, required: ["file"] },
+    command: { argv: ["lp", "-d", "EPSON", "{{args.file}}"], timeoutMs: 30000 } },
+};
+async function pageCustom() {
+  const [s, mods] = await Promise.all([api("GET", "/v1/settings"), api("GET", "/v1/modules")]);
+  if (!mods.find((m) => m.id === "custom-tools")?.enabled) return [h("h1", {}, "Custom tools"), h("p", { class: "sub" }, "Turn on the Custom tools module (Modules) first.")];
+  const cfg = s["modules.custom-tools"] ?? {};
+  const tools = cfg.tools ?? [], servers = cfg.mcpServers ?? [];
+  const status = await api("GET", "/v1/m/custom-tools/mcp/status").catch(() => ({}));
+  const saveAll = (extra = {}) => guard(async () => {
+    const next = tools.map((_, i) => document.getElementById(`ct-${i}`) ? readJson(`ct-${i}`) : tools[i]);
+    for (const t of next) if (!t?.name || !/^[a-zA-Z][\w-]*$/.test(t.name) || !t.type || !t.kind) throw new Error("Each tool needs a name (letters, digits, _ or -), type and kind.");
+    const srv = readJson("ct-mcp") ?? [];
+    await api("PUT", "/v1/settings/modules.custom-tools", { value: { tools: next, mcpServers: srv, secrets: "<secret>", ...extra } });
+    await api("POST", "/v1/m/custom-tools/mcp/refresh", {});
+    render();
+  }, "Custom tools saved");
+  const items = tools.map((t, i) => {
+    const args = h("input", { id: `ct-args-${i}`, placeholder: '{"q": "test"}' }); const out = h("div", {});
+    return h("div", { class: "item" }, h("div", { class: "spread" }, h("h2", {}, t.name), h("span", { class: `chip ${t.kind}` }, t.kind)),
+      field("Tool (JSON)", h("textarea", { id: `ct-${i}`, class: "code", rows: 12 }, JSON.stringify(t, null, 2))),
+      h("div", { class: "row" }, field("Test with arguments (JSON)", args),
+        h("button", { onclick: () => guard(async () => { const r = await api("POST", "/v1/m/custom-tools/test", { tool: readJson(`ct-${i}`), args: args.value ? JSON.parse(args.value) : {} }); out.replaceChildren(h("pre", {}, typeof r.result === "string" ? r.result : JSON.stringify(r.result, null, 2))); }) }, "Run test"),
+        h("button", { class: "small danger", onclick: () => { tools.splice(i, 1); saveAll(); } }, "Remove")), out);
+  });
+  const typeSel = h("select", { id: "ct-type" }, Object.keys(TOOL_EXAMPLES).map((k) => h("option", { value: k }, k)));
+  const secretsBox = h("textarea", { id: "ct-secrets", class: "code", rows: 3, placeholder: '{"API_TOKEN": "…"}' });
+  return [h("div", { class: "head" }, h("h1", {}, "Custom tools"), h("button", { class: "primary", onclick: () => saveAll() }, "Save")),
+    h("p", { class: "sub" }, "Tools every agent and channel can use. read = no side effects · write = changes something · confirm = waits for “yes”. Templates: {{args.x}}, {{secret.NAME}}, {{user}}; |json, |url, |xml escape. Commands run without a shell, one argument per list item."),
+    h("div", { class: "card" }, h("div", { class: "row" }, field("New tool of type", typeSel), h("button", { onclick: () => { tools.push(structuredClone(TOOL_EXAMPLES[typeSel.value])); saveAll(); } }, "Add"))),
+    h("div", { class: "list" }, items),
+    h("div", { class: "card" }, h("h2", {}, "MCP servers"), h("p", { class: "sub" }, "Every tool of these servers becomes a tool here, named <server id>_<tool>. Set kinds per tool (confirm for anything that sends)."),
+      field("Servers (JSON)", jsonInput("ct-mcp", servers.length ? servers : [])),
+      h("div", { class: "small muted" }, Object.keys(status).length ? Object.entries(status).map(([k, v]) => `${k}: ${v}`).join(" · ") : "No servers connected."),
+      h("div", {}, h("button", { onclick: () => saveAll() }, "Save and reconnect"))),
+    h("div", { class: "card" }, h("h2", {}, "Secrets"), h("p", { class: "sub" }, "Used as {{secret.NAME}}. Saving replaces all secrets of this module."), field("Secrets (JSON)", secretsBox),
+      h("div", {}, h("button", { onclick: () => { const v = readJson("ct-secrets"); if (!v) return toast("Enter a JSON object."); saveAll({ secrets: v }); } }, "Save secrets")))];
+}
+
+// Reminders
+async function pageReminders() {
+  const list = await api("GET", "/v1/m/reminders/list").catch(() => null);
+  if (!list) return [h("h1", {}, "Reminders"), h("p", { class: "sub" }, "Turn on the Reminders module (Modules) first.")];
+  return [h("div", { class: "head" }, h("h1", {}, "Reminders"), h("span", { class: "sub" }, "Set by voice, WhatsApp or the map; delivered back where they were set.")),
+    h("div", { class: "card tbl" }, list.length ? h("table", {}, h("thead", {}, h("tr", {}, ["When", "What", "Kind", "Repeat", "Channel", "User"].map((x) => h("th", {}, x)))),
+      h("tbody", {}, list.map((r) => h("tr", {}, h("td", { class: "small" }, fmt(r.at)), h("td", {}, r.text), h("td", {}, r.kind), h("td", {}, r.repeat), h("td", {}, r.channel), h("td", {}, r.user ?? ""))))) : h("p", { class: "muted" }, "Nothing set."))];
+}
+
 // WhatsApp
 async function pageWhatsapp() {
   let st;
@@ -402,7 +455,7 @@ function download(obj) {
 }
 
 // ---------- router ----------
-const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, whatsapp: pageWhatsapp, profile: pageProfile };
+const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, custom: pageCustom, reminders: pageReminders, whatsapp: pageWhatsapp, profile: pageProfile };
 let proxyChecked = false, proxyOk = false;
 async function render() {
   if (!proxyChecked) {

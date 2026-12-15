@@ -130,7 +130,8 @@ export class Engine {
   /** Listeners for late answers inside the process (channel modules such as WhatsApp use this) */
   readonly listeners = new Set<(payload: Record<string, unknown>) => void | Promise<void>>();
 
-  private async deliver(channel: string, callback: string | undefined, payload: Record<string, unknown>) {
+  /** Send a message to a channel outside a turn (reminders, scheduled tasks): listeners, the callback and the channel webhook */
+  async deliver(channel: string, callback: string | undefined, payload: Record<string, unknown>) {
     for (const l of this.listeners) { try { await l(payload); } catch { /* a listener's problem */ } }
     for (const hook of new Set([callback, this.settings.channel(channel).webhook].filter(Boolean) as string[])) {
       try {
@@ -197,7 +198,7 @@ export class Engine {
     try {
       for (let step = 0; step < agent.maxSteps; step++) {
         const t0 = performance.now();
-        const ctx = { user, channel: input.channel, sessionId, lang };
+        const ctx = { user, channel: input.channel, sessionId, lang, turn: { callback: input.callback, context: input.context } };
         const runtime = {
           sessionId, agent: agent.id, channel: input.channel, lang, user, tools: specs.filter((x) => x.name !== "handoff"),
           call: (name: string, args: Record<string, unknown>) => this.callTool({ id: newId(), name, args }, allowed, ctx, agent, steps, (c) => { confirmation = c; }),
@@ -226,7 +227,7 @@ export class Engine {
         }
 
         for (const call of res.toolCalls) {
-          const content = await this.callTool(call, allowed, { user, channel: input.channel, sessionId, lang }, agent, steps, (c) => { confirmation = c; });
+          const content = await this.callTool(call, allowed, ctx, agent, steps, (c) => { confirmation = c; });
           messages.push({ role: "tool", toolCallId: call.id, name: call.name, content });
         }
       }

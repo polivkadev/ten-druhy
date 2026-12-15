@@ -10,6 +10,8 @@ export interface ToolContext {
   channel: string;
   sessionId: string;
   lang: string;
+  /** the turn's delivery info (callback URL, channel context), so a tool can answer later through the same channel */
+  turn?: { callback?: string; context?: Record<string, unknown> };
   /** settings of the module that registered the tool */
   config: Record<string, unknown>;
 }
