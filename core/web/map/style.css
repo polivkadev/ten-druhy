@@ -386,15 +386,18 @@ input.kelvin::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; 
   .floor:last-child:not(:first-child) { align-items: flex-start; }
 }
 @media (min-width: 1180px) {
-  #app { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 400px); grid-template-rows: auto auto minmax(0, 1fr) auto; column-gap: clamp(16px, 2vw, 32px); }
-  #app > .top, #app > .tabs, #app > .floors, #app > .bottom { grid-column: 1; }
-  #app > .floors { grid-row: 3; }
+  #app { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 400px); grid-template-rows: auto auto minmax(0, 1fr) auto; column-gap: clamp(16px, 2vw, 32px); }
+  #app > .top { grid-column: 1; grid-row: 1; }
+  #app > .tabs { grid-column: 1; grid-row: 2; }
+  #app > .floors { grid-column: 1; grid-row: 3; }
+  #app > .bottom { grid-column: 1; grid-row: 4; }
   .side { display: grid; grid-column: 2; grid-row: 1 / -1; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; padding: 4px 0; }
   .side-cal { overflow-y: auto; max-height: 42vh; padding: 12px 16px; border-radius: 14px; border: 1.5px solid var(--ink-faint); }
   .side-cal h3 { font-family: var(--gothic); font-size: 24px; margin: 0; }
   .side-cal h4 { margin: 10px 0 4px; font-size: 16px; }
   .side-cal .sub { margin: 0; color: var(--ink-soft); }
-  .side-cal .row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 16px; }
+  .side-cal .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0; }
+  .side-cal .row .name, .side-cal .row .val { font-size: 16px; font-family: inherit; font-weight: 400; }
   .side-cal .row .val { color: var(--ink-soft); white-space: nowrap; }
   .side-ask { min-height: 0; display: grid; }
   .ask-panel.docked { position: static; width: auto; max-height: none; min-height: 0; box-shadow: none; border: 1.5px solid var(--ink-faint); }
@@ -414,3 +417,6 @@ input.kelvin::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; 
 .drawer a { color: var(--ink); text-decoration: none; padding: 7px 10px; border-radius: 8px; font-size: 16px; }
 .drawer a:hover, .drawer a:focus-visible { background: rgba(0, 0, 0, .06); }
 .drawer-out { margin-top: auto; color: var(--ink-soft) !important; }
+
+body.has-menu .top { padding-left: 52px; padding-right: 52px; }
+@media (max-width: 820px) { .bottom { padding-right: 150px; } }

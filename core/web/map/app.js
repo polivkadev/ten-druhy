@@ -187,6 +187,7 @@ function buildFloors() {
     const dyn = el("g", {}, svg); // people, robots, bubbles
     floorEls[f.id] = { svg, rooms, lamps, doors, dyn, wrap };
   }
+  requestAnimationFrame(() => layoutFloors());
 }
 
 function showFloor(id) {
@@ -806,7 +807,6 @@ function connect() {
         layoutKey = JSON.stringify(m.layout);
         FLOORS = m.layout;
         buildFloors();
-        layoutFloors();
       }
       unplaced = m.unplaced ?? [];
     } else if (m.type === "agenda") {
@@ -950,4 +950,5 @@ fetch(BASE + "/api/me").then((r) => r.json()).then((me) => {
   btn.onclick = () => set(nav.hidden); shade.onclick = () => set(false);
   addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
   document.body.append(btn, shade, nav);
+  document.body.classList.add("has-menu");
 }).catch(() => {});
