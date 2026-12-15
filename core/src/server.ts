@@ -303,10 +303,12 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const endpoints = ((settings.get("modules.endpoints", {}) as { endpoints?: { id: string; name?: string; channel: string }[] }).endpoints ?? []);
       for (const e of endpoints) names.add(e.channel);
       const rules = settings.rules();
+      const keys = listKeys(db) as { id: number; name: string; channel: string | null; last_used: string | null }[];
       return json([...names].sort().map((name) => {
         const u = used.find((x) => x.channel === name);
         return { name, style: settings.channel(name).style, announce: settings.channel(name).announce ?? null, requests: u?.n ?? 0, last: u?.last ?? null,
           endpoints: endpoints.filter((e) => e.channel === name).map((e) => ({ id: e.id, name: e.name ?? e.id })),
+          keys: keys.filter((k) => k.channel === name).map((k) => ({ name: k.name, lastUsed: k.last_used })),
           rules: rules.filter((r) => r.match?.channels?.includes(name)).map((r) => ({ id: r.id, name: r.name, agent: r.agent })) };
       }));
     }

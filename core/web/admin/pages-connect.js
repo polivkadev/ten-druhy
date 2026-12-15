@@ -9,13 +9,14 @@ export async function pageChannels(render) {
   const styles = STYLES();
   const setStyle = (c, v) => guard(async () => { await api("PUT", `/v1/settings/channels.${encodeURIComponent(c.name)}`, { value: { ...(s[`channels.${c.name}`] ?? {}), style: v } }); }, L("Saved", "Uloženo"));
   const rows = channels.sort((a, b) => b.requests - a.requests).map((c) => {
-    const setup = SETUP[c.name];
+    const setup = c.keys?.length && !c.endpoints?.length && ["phone", "sms", "api"].includes(c.name) ? null : SETUP[c.name];
     return h("div", { class: "chanrow" },
       h("div", { class: "chan-what" },
         h("div", { class: "row" }, h("b", {}, chName(c.name)), h("code", { class: "small" }, c.name)),
         h("p", { class: "hint" }, chDesc(c.name)),
         c.rules.length ? h("p", { class: "small" }, `${L("Rules", "Pravidla")}: `, c.rules.map((r, i) => [i ? ", " : "", h("a", { href: "#rules" }, r.name || r.id), ` → ${agents.find((a) => a.id === r.agent)?.name ?? r.agent}`])) : null,
         c.endpoints.length ? h("p", { class: "small" }, `${L("Webhooks", "Webhooky")}: `, c.endpoints.map((e) => e.name).join(", ")) : null,
+        c.keys?.length ? h("p", { class: "small" }, L("Calls in with its own key: ", "Volá přes vlastní klíč: "), h("a", { href: "#users" }, c.keys.map((k) => k.name).join(", "))) : null,
         c.announce ? h("p", { class: "small" }, `${L("Announcements", "Hlášení")}: `, [c.announce.style ? L(`style “${c.announce.style}”`, `styl „${c.announce.style}“`) : null, c.announce.audio ? L("with audio", "se zvukem") : null, c.announce.facts ? L("with house facts", "s fakty z domu") : null, c.announce.budgetMs ? L(`at most ${c.announce.budgetMs / 1000} s`, `nejvýš ${c.announce.budgetMs / 1000} s`) : null].filter(Boolean).join(", "), " · ", h("a", { href: "#personas" }, L("styles", "styly"))) : null),
       h("div", { class: "chan-use" }, h("b", {}, c.requests), h("span", { class: "hint" }, c.last ? ago(c.last) : L("not used yet", "zatím nepoužito"))),
       h("div", { class: "chan-style" }, h("span", { class: "hint" }, L("Answer style", "Styl odpovědí")),
