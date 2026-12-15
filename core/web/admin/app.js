@@ -700,7 +700,7 @@ async function pageWhatsapp() {
         h("li", {}, h("code", {}, "/new"), " starts a fresh conversation."))),
     h("section", { class: "section" }, h("h2", {}, "Recent conversations"),
       Object.keys(chats).length ? h("div", { class: "tbl" }, h("table", {}, h("tbody", {}, Object.entries(chats).slice(0, 8).map(([sess, ts]) => h("tr", { class: "click", onclick: () => { location.hash = `traces/${ts[0].id}`; } },
-        h("td", {}, `+${sess}`), h("td", {}, users.find((u) => u.id === ts[0].user_id)?.name ?? ts[0].user_id ?? "–"), h("td", {}, ts[0].text.slice(0, 60)), h("td", { class: "small muted" }, fmt(ts[0].created)), h("td", { class: "small muted" }, `${ts.length}×`)))))) : h("p", { class: "muted" }, "No messages yet.")),
+        h("td", {}, `+${sess.replace(/^whatsapp:/, "")}`), h("td", {}, users.find((u) => u.id === ts[0].user_id)?.name ?? ts[0].user_id ?? "–"), h("td", {}, ts[0].text.slice(0, 60)), h("td", { class: "small muted" }, fmt(ts[0].created)), h("td", { class: "small muted" }, `${ts.length}×`)))))) : h("p", { class: "muted" }, "No messages yet.")),
     h("section", { class: "section" }, h("h2", {}, "The other way: Meta's official API"),
       h("p", { class: "sub" }, "A linked device is free and needs no Meta account, but it's unofficial. For a business number use the WhatsApp Cloud API: add an endpoint with the WhatsApp preset on ", h("a", { href: "#endpoints" }, "Endpoints"), ". Both arrive on the same whatsapp channel.")),
   ];

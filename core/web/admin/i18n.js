@@ -1,6 +1,7 @@
 // Czech for the admin UI. Keys are the English texts; anything missing stays English.
 // The page is translated after each render (text, placeholders, labels), so templates stay simple.
 export const CS = {
+  "This is the number people write to. To unlink, remove “Ten druhý” in WhatsApp on that phone → Linked devices.": "Na tohle číslo se píše. Odpojit ho jde na tom telefonu ve WhatsAppu → Propojená zařízení → „Ten druhý“.",
   "WhatsApp (linked)": "WhatsApp",
   "Write to Ten druhý on WhatsApp like to a person. It's signed in to a WhatsApp number as a linked device (like WhatsApp Web). Messages from the people below get answered there; everyone else is ignored.": "Piš Tomu druhému na WhatsApp jako člověku. Je přihlášený k jednomu WhatsApp číslu jako propojené zařízení (jako WhatsApp Web). Na zprávy od lidí níže odpovídá, ostatní ignoruje.",
   "Connected": "Připojeno",

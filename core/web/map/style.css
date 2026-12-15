@@ -401,7 +401,7 @@ input.kelvin::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; 
   .side-cal .row .val { color: var(--ink-soft); white-space: nowrap; }
   .side-ask { min-height: 0; min-width: 0; display: grid; }
   .side > * { min-width: 0; box-sizing: border-box; }
-  .ask-panel.docked { box-sizing: border-box; }
+  .ask-panel.docked { box-sizing: border-box; width: 100%; max-width: 100%; grid-template-columns: minmax(0, 1fr); }
   .ask-panel.docked { position: static; width: auto; max-height: none; min-height: 0; box-shadow: none; border: 1.5px solid var(--ink-faint); }
   .ask-panel.docked .close { display: none; }
   .status .cal { display: none; }
