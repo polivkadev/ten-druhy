@@ -279,3 +279,15 @@ describe("announce", () => {
     app.engine.turn = slow;
   });
 });
+
+describe("plugins", () => {
+  test("a broken plugin is skipped and reported, the rest still load", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "td-plugins-"));
+    mkdirSync(join(dir, "broken")); writeFileSync(join(dir, "broken", "index.ts"), "const a = 1; const a = 2; export default {};");
+    mkdirSync(join(dir, "good")); writeFileSync(join(dir, "good", "index.ts"), "export default { id: 'good', name: 'Good', description: 'ok' };");
+    const a2 = await createApp({ db: ":memory:", demo: true, plugins: dir });
+    expect(a2.plugins).toEqual(["good"]);
+    expect(a2.registry.pluginErrors.map((e) => e.name)).toEqual(["broken"]);
+    a2.db.close();
+  });
+});

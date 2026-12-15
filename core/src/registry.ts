@@ -16,6 +16,9 @@ export class Registry {
     this.modules.set(m.id, { ...m, source, path });
   }
 
+  /** plugins that failed to load, shown in the admin */
+  pluginErrors: { folder: string; name: string; error: string }[] = [];
+
   async loadPlugins(dir: string | undefined) {
     if (!dir || !existsSync(dir)) return [];
     const loaded: string[] = [];
@@ -24,9 +27,17 @@ export class Registry {
       if (!statSync(folder).isDirectory()) continue;
       const entry = ["index.ts", "index.js"].map((f) => join(folder, f)).find(existsSync);
       if (!entry) continue;
-      const mod = (await import(entry)).default as Module;
-      this.add(mod, "plugin", folder);
-      loaded.push(mod.id);
+      // a broken plugin is skipped and reported; it never takes the whole server down
+      try {
+        const mod = (await import(entry)).default as Module;
+        if (!mod?.id) throw new Error("index doesn't export a module with an id");
+        this.add(mod, "plugin", folder);
+        loaded.push(mod.id);
+      } catch (e) {
+        const error = String((e as Error)?.message ?? e).split("\n")[0].slice(0, 300);
+        this.pluginErrors.push({ folder, name, error });
+        console.error(`plugin ${name} failed to load: ${error}`);
+      }
     }
     return loaded;
   }

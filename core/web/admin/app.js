@@ -258,6 +258,7 @@ function moduleRow(m, s, enabled) {
       m.providers.length ? h("span", {}, h("b", {}, "Model provider"), " ", m.providers.map((p) => h("code", {}, p.id))) : null,
       tools.length ? h("span", {}, h("b", {}, "Tools"), " ", tools.slice(0, 6).map((t) => h("code", {}, t)), tools.length > 6 ? h("a", { href: "#tools", class: "small" }, ` +${tools.length - 6}`) : null) : null) : null,
     m.source === "plugin" ? h("p", { class: "small muted" }, "Your plugin, from ", h("code", {}, m.path ?? "the plugins folder"), ". It isn't part of Ten druhý.") : null,
+    m.error ? h("div", { class: "notice" }, L("This plugin didn't load, so it's skipped: ", "Tenhle plugin se nenačetl, takže se přeskočí: "), h("code", {}, m.error), L(" Fix the file and restart the server.", " Oprav soubor a restartuj server.")) : null,
     h("div", { class: "row" },
       page ? h("a", { href: `#${page[0]}`, class: "button" }, `${tr("Open", S.LANG)} ${tr(page[1], S.LANG)}`) : null,
       m.docs ? h("a", { href: `#docs/${m.docs}`, class: "small" }, "Read more") : null),
@@ -266,7 +267,7 @@ function moduleRow(m, s, enabled) {
   return h("div", { class: `modrow${on ? "" : " off"}${open ? " open" : ""}` },
     toggle,
     h("button", { type: "button", class: "modmain", "aria-expanded": String(open), onclick: toggleOpen },
-      h("span", { class: "modname" }, m.name, m.source === "plugin" ? h("span", { class: "tagpill" }, "Your plugin") : null, needs ? h("span", { class: "chip setup" }, "Needs setup") : null),
+      h("span", { class: "modname" }, m.name, m.source === "plugin" ? h("span", { class: "tagpill" }, "Your plugin") : null, needs ? h("span", { class: "chip setup" }, "Needs setup") : null, m.error ? h("span", { class: "chip error" }, L("Failed to load", "Nenačetl se")) : null),
       h("span", { class: "modsum" }, modSummary(m)),
       h("span", { class: "chev", "aria-hidden": "true" }, "›")),
     detail);

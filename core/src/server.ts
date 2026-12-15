@@ -233,7 +233,10 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
         settings: Object.fromEntries(Object.entries(x.settings ?? {}).map(([k, s]) => [k, { ...s, env: s.env }])),
         tools: x.tools ? x.tools(registry.config(x)).map((t) => ({ name: t.name, kind: t.kind })) : [],
         providers: (x.providers ?? []).map((pr) => ({ id: pr.id, name: pr.name })),
-      })));
+      })).concat(registry.pluginErrors.map((e) => ({
+        id: e.name, name: e.name, description: e.error, category: "other", help: null, docs: null, source: "plugin" as const, path: e.folder,
+        enabled: false, missing: [], envSet: {}, settings: {}, tools: [], providers: [], error: e.error,
+      } as any))));
     }
     if (p === "/v1/tools" && m === "GET") return json(registry.tools().map(({ tool, module }) => ({ name: tool.name, module, kind: tool.kind, description: tool.description, parameters: tool.parameters })));
 

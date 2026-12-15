@@ -21,7 +21,7 @@ The core of Ten druhý only routes requests, runs agents and keeps records. Ever
 
 ## Plugins: your own modules
 
-A plugin is a folder with an `index.ts` (or `index.js`) that default-exports a module. Put it in the plugins folder (`TD_PLUGINS_DIR`, `/plugins` in Docker) and restart. The admin lists it under **Your plugins**, with its folder, so you can always tell your own code from Ten druhý's.
+A plugin is a folder with an `index.ts` (or `index.js`) that default-exports a module. Put it in the plugins folder (`TD_PLUGINS_DIR`, `/plugins` in Docker) and restart. The admin lists it under **Your plugins**, with its folder, so you can always tell your own code from Ten druhý's. A plugin that fails to load is skipped and shown there with its error; the server keeps running.
 
 Use plugins for what's specific to your home: a private knowledge base, an old API a device still calls, a special integration. Keep them out of the Ten druhý repository.
 

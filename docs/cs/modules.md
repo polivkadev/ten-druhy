@@ -21,7 +21,7 @@ Jádro Toho druhého jen směruje dotazy, spouští agenty a vede záznamy. Vše
 
 ## Pluginy: tvoje vlastní moduly
 
-Plugin je složka s `index.ts` (nebo `index.js`), která jako výchozí export vrací modul. Dej ji do složky pluginů (`TD_PLUGINS_DIR`, v Dockeru `/plugins`) a restartuj server. Aplikace ho ukáže v **Tvoje pluginy** i se složkou, takže je vždycky jasné, co je tvůj kód a co je Ten druhý.
+Plugin je složka s `index.ts` (nebo `index.js`), která jako výchozí export vrací modul. Dej ji do složky pluginů (`TD_PLUGINS_DIR`, v Dockeru `/plugins`) a restartuj server. Aplikace ho ukáže v **Tvoje pluginy** i se složkou, takže je vždycky jasné, co je tvůj kód a co je Ten druhý. Plugin, který se nenačte, se přeskočí a ukáže se tam i s chybou; server běží dál.
 
 Pluginy se hodí na to, co je specifické pro tvůj dům: soukromá znalostní báze, staré API, které nějaké zařízení pořád volá, zvláštní integrace. Do repozitáře Toho druhého nepatří.
 
