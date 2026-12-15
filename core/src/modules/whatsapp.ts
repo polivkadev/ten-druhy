@@ -177,7 +177,7 @@ const whatsapp: Module = {
       catch (e) { return Response.json({ error: (e as Error).message }, { status: 400 }); }
     } },
     { method: "GET", path: "/answer/:id", auth: "admin", async handle(req, ctx) {
-      const wait = Math.min(Number(new URL(req.url).searchParams.get("wait")) || 0, 600) * 1000;
+      const wait = Math.min(Number(new URL(req.url).searchParams.get("wait")) || 0, 90) * 1000; // proxies (Cloudflare) cut requests at 100 s
       const end = Date.now() + wait;
       for (;;) {
         const q = questionById(app!, ctx.params.id);

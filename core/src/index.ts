@@ -32,6 +32,8 @@ function webAppFor(req: Request): { m: import("./types.ts").Module; base: string
 }
 const server = Bun.serve({
   port, hostname: process.env.TD_HOST ?? "0.0.0.0",
+  // long waits (a slow agent's answer, a person's WhatsApp reply) must not be cut off after Bun's default 10 s
+  idleTimeout: 120,
   async fetch(req, srv) {
     const w = webAppFor(req);
     if (w) {

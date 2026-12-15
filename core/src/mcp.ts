@@ -101,14 +101,14 @@ const TOOLS: McpTool[] = [
     inputSchema: obj({ to: str("user id or phone number"), text: str("the message") }, ["to", "text"]),
     run: (a, call) => ok(call("POST", "/v1/m/whatsapp/send", { to: a.to, text: a.text })) },
   { name: "ask_person", description: "Ask a person something on WhatsApp and wait for their answer (they reply to the message, or just write back). Use it when you're blocked on their decision and they're away. Returns the answer, or answered=false with an id for get_answer if it takes longer than wait_seconds.",
-    inputSchema: obj({ to: str("user id or phone number"), question: str("short and self-contained: they see only this"), from: str("who is asking, default Claude Code"), wait_seconds: { type: "number", description: "how long to wait now, default 45, at most 600" } }, ["to", "question"]),
+    inputSchema: obj({ to: str("user id or phone number"), question: str("short and self-contained: they see only this"), from: str("who is asking, default Claude Code"), wait_seconds: { type: "number", description: "how long to wait now, default 45, at most 90; then keep calling get_answer" } }, ["to", "question"]),
     async run(a, call) {
       const q = await ok(call("POST", "/v1/m/whatsapp/ask", { to: a.to, text: a.question, from: a.from }));
-      return ok(call("GET", `/v1/m/whatsapp/answer/${q.id}?wait=${Math.min(Number(a.wait_seconds ?? 45), 600)}`));
+      return ok(call("GET", `/v1/m/whatsapp/answer/${q.id}?wait=${Math.min(Number(a.wait_seconds ?? 45), 90)}`));
     } },
   { name: "get_answer", description: "The answer to a question asked with ask_person; waits up to wait_seconds for it.",
-    inputSchema: obj({ id: str("question id"), wait_seconds: { type: "number", description: "default 45, at most 600" } }, ["id"]),
-    run: (a, call) => ok(call("GET", `/v1/m/whatsapp/answer/${encodeURIComponent(a.id)}?wait=${Math.min(Number(a.wait_seconds ?? 45), 600)}`)) },
+    inputSchema: obj({ id: str("question id"), wait_seconds: { type: "number", description: "default 45, at most 90" } }, ["id"]),
+    run: (a, call) => ok(call("GET", `/v1/m/whatsapp/answer/${encodeURIComponent(a.id)}?wait=${Math.min(Number(a.wait_seconds ?? 45), 90)}`)) },
   { name: "profile_export", description: "The whole setup as one JSON (without secrets), for a backup or to compare.",
     inputSchema: obj(), run: (_a, call) => ok(call("GET", "/v1/profile")) },
 ];
