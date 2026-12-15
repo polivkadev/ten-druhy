@@ -1,6 +1,22 @@
 // Czech for the admin UI. Keys are the English texts; anything missing stays English.
 // The page is translated after each render (text, placeholders, labels), so templates stay simple.
 export const CS = {
+  "WhatsApp (linked)": "WhatsApp",
+  "Write to Ten druhý on WhatsApp like to a person. It's signed in to a WhatsApp number as a linked device (like WhatsApp Web). Messages from the people below get answered there; everyone else is ignored.": "Piš Tomu druhému na WhatsApp jako člověku. Je přihlášený k jednomu WhatsApp číslu jako propojené zařízení (jako WhatsApp Web). Na zprávy od lidí níže odpovídá, ostatní ignoruje.",
+  "Connected": "Připojeno",
+  "Linked device": "Propojené zařízení",
+  "Not linked yet": "Zatím nepropojeno",
+  "Who can write to it": "Kdo mu může psát",
+  "How it behaves": "Jak se chová",
+  "Recent conversations": "Poslední konverzace",
+  "The other way: Meta's official API": "Druhá cesta: oficiální API od Mety",
+  "Add a number": "Přidat číslo",
+  "(someone, no profile)": "(někdo bez profilu)",
+  "No messages yet.": "Zatím žádné zprávy.",
+  "Numbers with country code, digits only. Linking a number to a person lets the agents know who's asking (their name, their calendar). Messages from other numbers are ignored.": "Čísla s předvolbou, jen číslice. Když číslo přiřadíš člověku, agenti vědí, kdo se ptá (jméno, kalendář). Zprávy z jiných čísel se ignorují.",
+  "Slow answers (the deep agent), reminders and tasks set in the chat arrive later as new messages.": "Pomalé odpovědi (hloubavý agent), připomínky a úkoly nastavené v chatu přijdou později jako nové zprávy.",
+  "Voice notes are transcribed by the Speech module; photos and files are saved for the agents.": "Hlasovky přepisuje modul Řeč; fotky a soubory se ukládají pro agenty.",
+  " starts a fresh conversation.": " začne novou konverzaci.",
   "Back to the house map": "Zpátky na mapu domu",
   "Overview": "Přehled",
   "Activity": "Aktivita",

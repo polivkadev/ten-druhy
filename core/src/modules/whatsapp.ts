@@ -118,7 +118,7 @@ const whatsapp: Module = {
     }
   },
   routes: [
-    { method: "GET", path: "/status", auth: "admin", handle: () => Response.json({ status, qr }) },
+    { method: "GET", path: "/status", auth: "admin", handle: () => Response.json({ status, qr, connected: status === "connected", number: sock?.user?.id ? String(sock.user.id).split(/[:@]/)[0] : null, name: sock?.user?.name ?? null }) },
   ],
 };
 

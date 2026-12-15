@@ -43,7 +43,7 @@ const NAV = [
   { group: "", items: [["home", "Overview"], ["try", "Try it"], ["traces", "Activity"]] },
   { group: "Brain", items: [["agents", "Agents"], ["rules", "Routing rules"], ["personas", "Personas"]] },
   { group: "Abilities", items: [["tools", "Tools"], ["custom", "Custom tools"], ["reminders", "Reminders"]] },
-  { group: "Connections", items: [["endpoints", "Endpoints"], ["whatsapp", "WhatsApp (linked)"]] },
+  { group: "Connections", items: [["endpoints", "Endpoints"], ["whatsapp", "WhatsApp"]] },
   { group: "House", items: [["notifications", "Notifications"], ["house", "House map"]] },
   { group: "People & access", items: [["users", "Users & keys"]] },
   { group: "System", items: [["modules", "Modules"], ["profile", "Profile"], ["docs", "Docs"]] },
@@ -653,16 +653,57 @@ async function pageReminders() {
 
 // WhatsApp
 async function pageWhatsapp() {
+  const head = pageHead("WhatsApp", "Write to Ten druhý on WhatsApp like to a person. It's signed in to a WhatsApp number as a linked device (like WhatsApp Web). Messages from the people below get answered there; everyone else is ignored.", { docs: "channels.md" });
   let st;
-  try { st = await api("GET", "/v1/m/whatsapp/status"); } catch { return [h("h1", {}, "WhatsApp"), h("p", { class: "sub" }, "Turn on the WhatsApp module (Modules), set the allowed numbers, and restart the server.")]; }
-  const box = h("div", {});
-  if (st.qr) {
-    if (!window.qrcode) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"; s.onload = res; s.onerror = rej; document.head.append(s); }).catch(() => {});
-    if (window.qrcode) { const q = window.qrcode(0, "L"); q.addData(st.qr); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2 }); }
-    else box.append(h("pre", {}, st.qr));
-  }
-  return [h("h1", {}, "WhatsApp"), h("div", { class: "card" }, h("p", {}, "Status: ", h("b", {}, st.status)),
-    st.qr ? [h("p", { class: "sub" }, "On the phone with the spare number: WhatsApp → Linked devices → Link a device, and scan this. It refreshes every ~20 seconds; reload the page."), box] : null)];
+  try { st = await api("GET", "/v1/m/whatsapp/status"); }
+  catch { return [head, h("div", { class: "notice info" }, "The WhatsApp module is off. Turn it on in ", h("a", { href: "#modules" }, "Modules"), ", restart the server, then come back here to link a number. If you'd rather use Meta's official WhatsApp Cloud API, add an endpoint with the WhatsApp preset on ", h("a", { href: "#endpoints" }, "Endpoints"), " instead.")]; }
+  const [s, users, turns] = await Promise.all([api("GET", "/v1/settings"), api("GET", "/v1/users").catch(() => []), api("GET", "/v1/turns?limit=200&channel=whatsapp").catch(() => [])]);
+  const cfg = s["modules.whatsapp"] ?? {};
+  const allowed = Object.entries(cfg.allowed ?? {}).map(([n, u]) => [n, u ?? ""]);
+  // status
+  let statusBox;
+  if (st.connected) statusBox = h("div", { class: "panel" }, h("div", { class: "spread" },
+    h("div", {}, h("span", { class: "chip on" }, "Connected"), " ", st.number ? h("b", {}, `+${st.number}`) : null, st.name ? h("span", { class: "muted" }, ` (${st.name})`) : null),
+    h("span", { class: "small muted" }, "Linked device")),
+    h("p", { class: "small" }, st.number ? `This is the number people write to. To unlink, remove “Ten druhý” in WhatsApp on that phone → Linked devices.` : "Linked."));
+  else if (st.qr) {
+    const box = h("div", {});
+    if (!window.qrcode) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"; sc.onload = res; sc.onerror = rej; document.head.append(sc); }).catch(() => {});
+    if (window.qrcode) { const q = window.qrcode(0, "L"); q.addData(st.qr); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2 }); } else box.append(h("pre", {}, st.qr));
+    statusBox = h("div", { class: "panel" }, h("span", { class: "chip setup" }, "Not linked yet"),
+      h("ol", {}, h("li", {}, "Take the phone with the number Ten druhý should use (a spare number is best: everything sent to it goes to the assistant)."),
+        h("li", {}, "WhatsApp → Settings → Linked devices → Link a device."), h("li", {}, "Scan this code. It changes every ~20 seconds; reload the page if it expired.")), box);
+  } else statusBox = h("div", { class: "notice" }, `Status: ${st.status}. `, /restart|installed|logged out/.test(st.status) ? "Fix it and restart the server." : "Wait a moment and reload.");
+  // who may write
+  const rows = allowed.length ? allowed : [["", ""]];
+  const box = h("div", { class: "kv" });
+  const draw = () => box.replaceChildren(...rows.map((r, i) => h("div", { class: "kvrow" },
+      h("input", { value: r[0], placeholder: "420777123456", inputmode: "numeric", "aria-label": "Phone number", oninput: (e) => { r[0] = e.target.value.replace(/[^\d]/g, ""); } }),
+      h("select", { "aria-label": "Who it is", onchange: (e) => { r[1] = e.target.value; } }, h("option", { value: "" }, "(someone, no profile)"), users.map((u) => h("option", { value: u.id, selected: u.id === r[1] }, u.name || u.id))),
+      h("button", { type: "button", class: "danger small", onclick: () => { rows.splice(i, 1); draw(); } }, "Remove"))),
+    h("div", {}, h("button", { type: "button", class: "small", onclick: () => { rows.push(["", ""]); draw(); } }, "Add a number")));
+  draw();
+  const save = () => guard(async () => {
+    const next = { ...cfg, allowed: Object.fromEntries(rows.filter((r) => r[0]).map((r) => [r[0], r[1] || null])) };
+    await api("PUT", "/v1/settings/modules.whatsapp", { value: next }); render();
+  }, "Saved");
+  const chats = {}; for (const t of turns) (chats[t.session_id ?? "?"] ??= []).push(t);
+  return [head, statusBox,
+    h("section", { class: "section" }, h("h2", {}, "Who can write to it"),
+      h("p", { class: "sub" }, "Numbers with country code, digits only. Linking a number to a person lets the agents know who's asking (their name, their calendar). Messages from other numbers are ignored."),
+      h("div", { class: "panel" }, box, h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save")))),
+    h("section", { class: "section" }, h("h2", {}, "How it behaves"),
+      h("ul", {},
+        h("li", {}, "Every message is a request on the ", h("code", {}, "whatsapp"), " channel: ", h("a", { href: "#rules" }, "routing rules"), " can send it to a particular agent, and the persona's ", h("a", { href: "#personas" }, "chat style"), " shapes the answer."),
+        h("li", {}, "Slow answers (the deep agent), reminders and tasks set in the chat arrive later as new messages."),
+        h("li", {}, "Voice notes are transcribed by the Speech module; photos and files are saved for the agents."),
+        h("li", {}, h("code", {}, "/new"), " starts a fresh conversation."))),
+    h("section", { class: "section" }, h("h2", {}, "Recent conversations"),
+      Object.keys(chats).length ? h("div", { class: "tbl" }, h("table", {}, h("tbody", {}, Object.entries(chats).slice(0, 8).map(([sess, ts]) => h("tr", { class: "click", onclick: () => { location.hash = `traces/${ts[0].id}`; } },
+        h("td", {}, `+${sess}`), h("td", {}, users.find((u) => u.id === ts[0].user_id)?.name ?? ts[0].user_id ?? "–"), h("td", {}, ts[0].text.slice(0, 60)), h("td", { class: "small muted" }, fmt(ts[0].created)), h("td", { class: "small muted" }, `${ts.length}×`)))))) : h("p", { class: "muted" }, "No messages yet.")),
+    h("section", { class: "section" }, h("h2", {}, "The other way: Meta's official API"),
+      h("p", { class: "sub" }, "A linked device is free and needs no Meta account, but it's unofficial. For a business number use the WhatsApp Cloud API: add an endpoint with the WhatsApp preset on ", h("a", { href: "#endpoints" }, "Endpoints"), ". Both arrive on the same whatsapp channel.")),
+  ];
 }
 
 // Profile
