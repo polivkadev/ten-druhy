@@ -5,6 +5,8 @@ const clock: Module = {
   id: "clock",
   name: "Clock",
   description: "Tells the date and time.",
+  category: "tools",
+  help: 'Gives the agents the current date and time in your time zone. Nothing to set up unless your server runs in another time zone.',
   settings: { timeZone: { label: "Time zone", type: "string", default: Intl.DateTimeFormat().resolvedOptions().timeZone } },
   tools: (config) => [{
     name: "current_time",

@@ -98,6 +98,8 @@ const demoAi: Module = {
   id: "demo-ai",
   name: "Demo model",
   description: "A pretend model that runs offline and understands a few requests, for the demo mode and tests.",
+  category: "demo",
+  help: 'A pretend model that runs offline and understands a few requests (lights, weather, time). Useful for trying the app and for tests; real agents use Gemini, Anthropic, OpenAI-compatible models or Claude Code.',
   providers: [demoProvider],
 };
 

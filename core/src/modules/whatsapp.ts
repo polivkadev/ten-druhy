@@ -95,6 +95,9 @@ const whatsapp: Module = {
   id: "whatsapp",
   name: "WhatsApp",
   description: "Chat with the assistant on WhatsApp through a linked device (Baileys). Only allowed numbers; late answers arrive in the same chat.",
+  category: "channels",
+  help: 'WhatsApp through a linked device on a spare number (Baileys): free and no Meta account, but unofficial. Only the numbers you allow get answers. Link it by scanning the QR code on the WhatsApp page after a restart. For the official API, use an endpoint with the WhatsApp Cloud API preset instead.',
+  docs: "channels.md",
   settings: {
     allowed: { label: "Allowed numbers → user id: {\"420777123456\": \"pavel\"}", type: "json", default: {} },
     authDir: { label: "Where the WhatsApp login is kept", type: "string", default: "data/whatsapp-auth" },

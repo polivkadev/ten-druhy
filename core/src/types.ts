@@ -74,6 +74,10 @@ export interface Provider {
 
 export interface SettingSpec {
   label: string;
+  /** one or two sentences shown under the field: what it does, an example */
+  help?: string;
+  /** the module can't work without it */
+  required?: boolean;
   type: "string" | "number" | "boolean" | "json";
   secret?: boolean;
   default?: unknown;
@@ -101,10 +105,19 @@ export interface RouteContext {
 
 export interface ContextInput { user: User | null; channel: string; lang: string; context: Record<string, unknown> }
 
+export type ModuleCategory = "models" | "home" | "channels" | "tools" | "speech" | "demo" | "other";
+
 export interface Module {
   id: string;
   name: string;
+  /** one sentence: what it does */
   description: string;
+  /** where it's listed in the admin */
+  category?: ModuleCategory;
+  /** a short explanation of how it works and how to set it up (Markdown) */
+  help?: string;
+  /** a page in docs/ that explains it in full, e.g. "home-assistant.md" */
+  docs?: string;
   /** Settings this module reads, under `modules.<id>` */
   settings?: Record<string, SettingSpec>;
   tools?(config: Record<string, unknown>): Tool[];

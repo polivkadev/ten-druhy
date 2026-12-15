@@ -53,9 +53,11 @@ const speechHlas: Module = {
   id: "speech-hlas",
   name: "Speech (Hlas)",
   description: "Text-to-speech and speech-to-text through a Hlas server (or any server with the same OpenAI-style audio API), plus short-lived public audio clips for phone calls.",
+  category: "speech",
+  help: 'Speech through a Hlas server (or any server with the same OpenAI-style audio API): text-to-speech for phone calls and announcements, speech-to-text for WhatsApp voice notes.',
   settings: {
-    url: { label: "Hlas HTTP API URL", type: "string", default: "", env: "HLAS_URL" },
-    token: { label: "Hlas API token", type: "string", secret: true, env: "HLAS_TOKEN" },
+    url: { label: "Hlas HTTP API URL", type: "string", default: "", env: "HLAS_URL", required: true, help: "e.g. http://192.168.0.123:8900" },
+    token: { label: "Hlas API token", type: "string", secret: true, env: "HLAS_TOKEN", required: true },
     voice: { label: "Voice (e.g. gemini-charon, cs_CZ-jirka-medium)", type: "string", default: "" },
     publicUrl: { label: "Public base URL of this server (for clip links)", type: "string", default: "" },
   },

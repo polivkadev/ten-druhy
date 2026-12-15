@@ -179,6 +179,8 @@ const customTools: Module = {
   id: "custom-tools",
   name: "Custom tools",
   description: "Build your own tools without code (HTTP calls, Home Assistant services, commands on the server) and plug in MCP servers; all agents and channels can use them.",
+  category: "tools",
+  help: 'Build tools without code: call an API, run a Home Assistant service, or run a program on the server; or plug in any MCP server and use all its tools. Each tool says whether it only reads, changes something, or needs a “yes” first. Edit them on the Custom tools page.',
   settings: {
     tools: { label: "Tools (edit them in the admin UI → Custom tools)", type: "json", default: [] },
     mcpServers: { label: "MCP servers: [{id, url, headers} or {id, command: [\"…\"], env}, kinds: {tool: read|write|confirm}, defaultKind, only: [tool names]]", type: "json", default: [] },

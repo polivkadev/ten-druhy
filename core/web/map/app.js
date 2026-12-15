@@ -2,12 +2,14 @@ import { W, H, FLOORS as DRAWN, PEOPLE, INFO, ROBOT, DOCK, ROVER_DOCK } from "./
 import rough from "./vendor/rough.esm.js";
 // Mounted at "/" (its own host) or under a path (e.g. /map on the main host): API calls stay relative to it
 const BASE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
+const PLAIN = document.documentElement.dataset.skin === "plain";
 
 // hand-drawn ink: rough.js turns every line into a wobbly pen stroke. Seeded per shape, so it looks the same on every render.
 const INK = "#3b2414";
 let rc = null, seedN = 1;
 function sketch(parent, kind, args, opts = {}) {
-  const node = rc[kind](...args, { stroke: INK, roughness: 2.1, bowing: 2.2, seed: seedN++, ...opts });
+  // the plain skin draws clean straight lines; the parchment skin keeps the hand-drawn ink
+  const node = rc[kind](...args, { stroke: INK, roughness: 2.1, bowing: 2.2, seed: seedN++, ...opts, ...(PLAIN ? { roughness: 0, bowing: 0, disableMultiStroke: true, disableMultiStrokeFill: true } : {}) });
   node.classList.add("sk");
   parent.appendChild(node);
   return node;

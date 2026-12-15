@@ -18,3 +18,10 @@
   background-image: radial-gradient(ellipse at 50% 40%, rgba(255, 255, 255, .7), transparent 70%);
   box-shadow: inset 0 0 0 1px rgba(22, 36, 30, .08), 0 12px 40px rgba(0, 0, 0, .35);
 }
+
+/* no parchment ornaments: stains, the corner circle, title flourishes, lamp sparkles and glow */
+[data-skin="plain"] #app::before, [data-skin="plain"] #app::after { display: none; }
+[data-skin="plain"] h1::before, [data-skin="plain"] h1::after { content: none; }
+[data-skin="plain"] .sparkles, [data-skin="plain"] .glow { display: none; }
+[data-skin="plain"] .lamp.on .lamp-icon { fill: var(--gold); }
+[data-skin="plain"] .room-label, [data-skin="plain"] text { letter-spacing: 0; }

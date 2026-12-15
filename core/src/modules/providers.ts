@@ -162,7 +162,7 @@ export async function transcribe(audio: ArrayBuffer, mime: string, config: Recor
 }
 
 export const geminiModule: Module = {
-  id: "gemini", name: "Gemini", description: "Google's Gemini models through the Gemini API. Also speech-to-text for the house map's microphone (POST /v1/stt).",
+  id: "gemini", name: "Gemini", description: "Google's Gemini models through the Gemini API. Also speech-to-text for the house map's microphone (POST /v1/stt).", category: "models", help: "Google's Gemini models. Get an API key in Google AI Studio. Also gives the house map's microphone speech-to-text (each recording transcribed twice, used only when both agree).",
   routes: [
     { method: "GET", path: "//v1/stt", auth: "channel", handle: () => Response.json({ available: true }) },
     {
@@ -178,7 +178,7 @@ export const geminiModule: Module = {
     },
   ],
   settings: {
-    apiKey: { label: "API key", type: "string", secret: true, env: "GEMINI_API_KEY" },
+    apiKey: { label: "API key", type: "string", secret: true, env: "GEMINI_API_KEY", required: true, help: "From Google AI Studio (aistudio.google.com → Get API key)." },
     thinkingLevel: { label: "Thinking level (minimal, low, medium, high; empty = model default)", type: "string", default: "" },
     sttModel: { label: "Model for speech-to-text", type: "string", default: "gemini-3.5-flash" },
     baseUrl: { label: "API base URL", type: "string", default: "" },
@@ -187,16 +187,16 @@ export const geminiModule: Module = {
 };
 
 export const anthropicModule: Module = {
-  id: "anthropic", name: "Anthropic", description: "Claude models through the Anthropic API.",
+  id: "anthropic", name: "Anthropic", description: "Claude models through the Anthropic API.", category: "models", help: 'Claude models through the Anthropic API (pay per use). For Claude on a subscription, use the Claude Code module instead.',
   settings: {
-    apiKey: { label: "API key", type: "string", secret: true, env: "ANTHROPIC_API_KEY" },
+    apiKey: { label: "API key", type: "string", secret: true, env: "ANTHROPIC_API_KEY", required: true, help: "From console.anthropic.com → API keys." },
     baseUrl: { label: "API base URL", type: "string", default: "" },
   },
   providers: [anthropic],
 };
 
 export const openaiModule: Module = {
-  id: "openai", name: "OpenAI-compatible", description: "Any API that speaks OpenAI's chat completions: OpenAI, Ollama, LM Studio, vLLM, OpenRouter…",
+  id: "openai", name: "OpenAI-compatible", description: "Any API that speaks OpenAI's chat completions: OpenAI, Ollama, LM Studio, vLLM, OpenRouter…", category: "models", help: "Any API that speaks OpenAI's chat completions: OpenAI itself, or local models through Ollama, LM Studio or vLLM (set the base URL, no key needed).",
   settings: {
     apiKey: { label: "API key (empty for local servers)", type: "string", secret: true, env: "OPENAI_API_KEY" },
     baseUrl: { label: "API base URL", type: "string", default: "https://api.openai.com/v1", env: "OPENAI_BASE_URL" },

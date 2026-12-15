@@ -317,6 +317,8 @@ const houseMap: Module = {
   id: "house-map",
   name: "House map",
   description: "A hand-drawn live map of your home: lights at their real spots, blinds on the windows, appliances, the robot vacuum, calendar, \"done\" seals; controls limited to what the house allows. Skins: parchment, plain.",
+  category: "home",
+  help: 'A hand-drawn live map of your home at `/map`: lamps where they really are, blinds on the windows, appliances, the robot vacuum, a calendar note. Family members can switch things that are on the map, nothing else. The house is data you edit on the House map page; it can also have its own address with its own look.',
   settings: {
     skin: { label: "Default skin (parchment, plain)", type: "string", default: "parchment" },
     skinByHost: { label: "Skin per host: {\"map.example.com\": \"parchment\"}", type: "json", default: {} },

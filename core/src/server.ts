@@ -212,7 +212,10 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     if (p === "/v1/modules" && m === "GET") {
       const on = new Set(settings.enabledModules());
       return json(registry.list().map((x) => ({
-        id: x.id, name: x.name, description: x.description, source: x.source, enabled: on.has(x.id),
+        id: x.id, name: x.name, description: x.description, category: x.category ?? (x.source === "plugin" ? "other" : "other"),
+        help: x.help ?? null, docs: x.docs ?? null, source: x.source, path: x.source === "plugin" ? x.path : undefined,
+        enabled: on.has(x.id), missing: registry.missing(x),
+        envSet: Object.fromEntries(Object.entries(x.settings ?? {}).filter(([, s]) => s.env).map(([k, s]) => [k, !!process.env[s.env!]])),
         settings: Object.fromEntries(Object.entries(x.settings ?? {}).map(([k, s]) => [k, { ...s, env: s.env }])),
         tools: x.tools ? x.tools(registry.config(x)).map((t) => ({ name: t.name, kind: t.kind })) : [],
         providers: (x.providers ?? []).map((pr) => ({ id: pr.id, name: pr.name })),
@@ -245,6 +248,21 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const b = await body(req);
       try { settings.importProfile(b as never); } catch (e) { throw new HttpError(400, (e as Error).message); }
       return json({ ok: true });
+    }
+
+    // --- docs (the repo's docs/ folder) ---
+    if (p === "/v1/docs" && m === "GET") {
+      const { readdirSync, existsSync } = await import("node:fs");
+      const dir = new URL("../../docs/", import.meta.url).pathname;
+      if (!existsSync(dir)) return json([]);
+      const files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+      return json(await Promise.all(files.map(async (f) => ({ name: f, title: ((await Bun.file(dir + f).text()).match(/^# (.+)$/m)?.[1] ?? f) }))));
+    }
+    const doc = p.match(/^\/v1\/docs\/([\w.-]+\.md)$/);
+    if (doc && m === "GET") {
+      const f = Bun.file(new URL(`../../docs/${doc[1]}`, import.meta.url));
+      if (!(await f.exists())) throw new HttpError(404, "no such doc");
+      return new Response(await f.text(), { headers: { "content-type": "text/markdown; charset=utf-8" } });
     }
 
     // --- users ---

@@ -53,6 +53,8 @@ const reminders: Module = {
   id: "reminders",
   name: "Reminders",
   description: "Reminders and repeating tasks for every channel; delivered back where they were set.",
+  category: "tools",
+  help: "Lets agents set reminders and repeating tasks (“remind me at 7”, “every Monday summarise my week”). They're delivered back where they were set: the speaker that heard it, the WhatsApp chat.",
   settings: {
     taskAgent: { label: "Agent that runs tasks", type: "string", default: "deep" },
     timeZone: { label: "Time zone for the agents' times", type: "string", default: Intl.DateTimeFormat().resolvedOptions().timeZone },

@@ -132,6 +132,9 @@ const claudeCodeModule: Module = {
   id: "claude-code",
   name: "Claude Code",
   description: "Claude Code (the claude CLI, works with a Claude subscription) as an agent. It gets Ten druhý's tools over MCP; its own file tools only if you allow them.",
+  category: "models",
+  help: "Runs Claude Code (the `claude` command, works with a Claude subscription) as an agent. Use it for the slow, thorough agent. It gets Ten druhý's tools over MCP; its own file tools only if you allow them, e.g. Read and Edit in your notes folder.",
+  docs: "deep-agent.md",
   settings: {
     bin: { label: "Path to the claude binary", type: "string", default: "claude", env: "TD_CLAUDE_BIN" },
     cwd: { label: "Working directory (e.g. your notes folder)", type: "string", default: "" },

@@ -123,6 +123,9 @@ const notifications: Module = {
   id: "notifications",
   name: "Notifications",
   description: "Kinds of notifications with a light colour and a message; shown on a light ring, spoken on a satellite when someone is there, otherwise pushed to a phone. Carried out by Home Assistant (or logged in demo mode).",
+  category: "home",
+  help: "Kinds of notifications (washer done, a message…) with a colour and a message. Showing one lights the ring and says it in the room if someone's there (otherwise pushes it to a phone or watch), outside quiet hours. Home Assistant automations trigger them with the `ten_druhy.notify` service.",
+  docs: "home-assistant.md",
   settings: {
     kinds: { label: "Kinds: [{id, name, color [r,g,b], message, chore, announce, awayPush}]", type: "json", default: defaults.kinds },
     ring: { label: "Light entity for the colour (e.g. light.echo_ring)", type: "string", default: "" },

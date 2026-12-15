@@ -6,14 +6,14 @@ import type { Module, Provider, Tool, ToolContext } from "./types.ts";
 import type { Settings } from "./settings.ts";
 
 export class Registry {
-  private modules = new Map<string, Module & { source: "builtin" | "plugin" }>();
+  private modules = new Map<string, Module & { source: "builtin" | "plugin"; path?: string }>();
 
   constructor(private settings: Settings) {}
 
-  add(m: Module, source: "builtin" | "plugin" = "builtin") {
+  add(m: Module, source: "builtin" | "plugin" = "builtin", path?: string) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(m.id)) throw new Error(`bad module id "${m.id}"`);
     if (this.modules.has(m.id)) throw new Error(`module "${m.id}" registered twice`);
-    this.modules.set(m.id, { ...m, source });
+    this.modules.set(m.id, { ...m, source, path });
   }
 
   async loadPlugins(dir: string | undefined) {
@@ -25,7 +25,7 @@ export class Registry {
       const entry = ["index.ts", "index.js"].map((f) => join(folder, f)).find(existsSync);
       if (!entry) continue;
       const mod = (await import(entry)).default as Module;
-      this.add(mod, "plugin");
+      this.add(mod, "plugin", folder);
       loaded.push(mod.id);
     }
     return loaded;
@@ -40,6 +40,12 @@ export class Registry {
   }
 
   config(m: Module) { return this.settings.moduleConfig(m.id, m.settings); }
+
+  /** Required settings that are still empty (neither stored nor from the environment) */
+  missing(m: Module): string[] {
+    const c = this.config(m);
+    return Object.entries(m.settings ?? {}).filter(([k, s]) => s.required && (c[k] === undefined || c[k] === null || c[k] === "")).map(([k]) => k);
+  }
 
   /** Setting paths that hold secrets, e.g. "modules.gemini.apiKey" */
   secretKeys(): Set<string> {

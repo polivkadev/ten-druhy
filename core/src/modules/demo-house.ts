@@ -25,6 +25,8 @@ const demoHouse: Module = {
   id: "demo-house",
   name: "Demo house",
   description: "A pretend house with four rooms, lights, temperatures, a washer and two people. For trying Ten druhý without Home Assistant.",
+  category: "demo",
+  help: 'A pretend house in memory (four rooms, lights, a washer, two people) so you can try Ten druhý without Home Assistant. Turn it off once your real house is connected.',
   context: () => `Demo house. People at home: ${people.filter((p) => p.home).map((p) => p.name).join(", ") || "nobody"}. Rooms: ${roomHelp}.`,
   tools: (): Tool[] => [
     {

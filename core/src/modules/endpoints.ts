@@ -233,6 +233,9 @@ const endpointsModule: Module = {
   id: "endpoints",
   name: "Custom endpoints",
   description: "Your own webhooks at /v1/hooks/<id> for any service: where the text and caller are, who's allowed, an action to run, what to answer (a template), how to send late answers. Presets for Twilio calls and messages, WhatsApp Cloud API and simple JSON.",
+  category: "channels",
+  help: 'Your own webhooks at `/v1/hooks/<id>` for any service: phone calls and SMS through Twilio, the WhatsApp Cloud API, phone shortcuts, n8n. You describe where the text is, who may call, what to answer and how to send late answers; presets fill most of it in. Edit them on the Endpoints page.',
+  docs: "channels.md",
   settings: {
     endpoints: { label: "Endpoints (edit them in the admin UI → Endpoints)", type: "json", default: [] },
     secrets: { label: "Secrets the templates use as {{secret.NAME}}", type: "json", secret: true, default: {} },
