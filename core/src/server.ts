@@ -1,3 +1,4 @@
+import { BUILD } from "./build.ts";
 // HTTP API. Channel keys may only send turns (as their channel) and read their own turns;
 // admin keys can do everything. See docs/api.md.
 import type { App } from "./app.ts";
@@ -63,6 +64,7 @@ function redacted(app: App) {
   }
   return all;
 }
+
 
 export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
   const { db, settings, registry, engine } = app;
@@ -130,8 +132,13 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     if (web && m === "GET") {
       const rest = web[2] ?? "/";
       if (rest.includes("..")) throw new HttpError(404, "not found");
-      const file = Bun.file(new URL(`../web/${web[1]}${/\.[a-z0-9]+$/i.test(rest) ? rest : "/index.html"}`, import.meta.url));
-      if (await file.exists()) return new Response(file, { headers: { "cache-control": "no-cache" } });
+      const isPage = !/\.[a-z0-9]+$/i.test(rest);
+      const file = Bun.file(new URL(`../web/${web[1]}${isPage ? "/index.html" : rest}`, import.meta.url));
+      if (!(await file.exists())) throw new HttpError(404, "not found");
+      // every start of the server gets new file links, so browsers and caches can't keep running old code
+      if (isPage) return new Response((await file.text()).replace(/(\/admin\/[\w.-]+\.(?:js|css))"/g, `$1?v=${BUILD}"`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      if (rest.endsWith(".js")) return new Response((await file.text()).replace(/from "(\/admin\/[\w.-]+\.js)"/g, `from "$1?v=${BUILD}"`), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
+      return new Response(file, { headers: { "cache-control": "no-cache" } });
       throw new HttpError(404, "not found");
     }
     if (!p.startsWith("/v1/")) throw new HttpError(404, "not found");

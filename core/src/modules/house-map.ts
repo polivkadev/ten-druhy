@@ -5,6 +5,7 @@
 // lets browsers call only the actions the house allows, and adds new lights/blinds from HA areas by itself.
 // Mounted at /map on the main host and at "/" on its own hostnames (skin per host: parchment or plain).
 import type { App } from "../app.ts";
+import { BUILD } from "../build.ts";
 import type { Module } from "../types.ts";
 
 let app: App | null = null;
@@ -318,11 +319,13 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
   if (path === "" || path === "index.html") {
     const html = (await Bun.file(new URL("../../web/map/index.html", import.meta.url)).text())
       .replace("<html", `<html data-skin="${skinFor(req, config).replace(/[^\w-]/g, "")}"`)
-      .replace(/<title>[^<]*<\/title>/, `<title>${String(config.title || "Mapa domu").replace(/[<&]/g, "")}</title>`);
-    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+      .replace(/<title>[^<]*<\/title>/, `<title>${String(config.title || "Mapa domu").replace(/[<&]/g, "")}</title>`)
+      .replace(/(href|src)="((?:app\.js|style\.css|skin-plain\.css))"/g, `$1="$2?v=${BUILD}"`);
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   if (STATIC.has(path)) {
     const f = Bun.file(new URL(`../../web/map/${path}`, import.meta.url));
+    if (path === "app.js" && (await f.exists())) return new Response((await f.text()).replace('from "./house.js"', `from "./house.js?v=${BUILD}"`), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
     if (await f.exists()) return new Response(f, { headers: { "cache-control": "no-cache" } });
   }
   return new Response("Nenalezeno", { status: 404 });

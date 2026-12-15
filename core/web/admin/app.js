@@ -788,7 +788,7 @@ async function render() {
   if (!prefsLoaded) { prefsLoaded = true; try { const p = await api("GET", "/v1/prefs"); if (p.lang) LANG = p.lang; } catch {} document.documentElement.lang = LANG; }
   const mods = await api("GET", "/v1/modules").catch(() => []);
   const on = new Set(mods.filter((m) => m.enabled).map((m) => m.id));
-  mapOn = on.has("house-map");
+  mapOn = mods.length ? on.has("house-map") : true;
   const [page, arg] = (location.hash.slice(1) || (mapOn ? "map" : "home")).split("/");
   const fn = ROUTES[page] ?? pageHome;
   if (page !== "map") $app.replaceChildren(shell(page, h("p", { class: "muted" }, "Loading…")));
