@@ -123,3 +123,6 @@ body:has(#sheet:not([hidden])) .cal-fab, body:has(#sheet:not([hidden])) .ask-fab
 [data-skin="plain"] body.night .parchment, [data-skin="plain"] body.night .sheet-card { background: var(--paper); background-color: var(--paper); box-shadow: none; }
 [data-skin="plain"] body.night .room.lit .room-shape { fill: rgba(255, 200, 80, .16); }
 [data-skin="plain"] body.night .glow { mix-blend-mode: normal; }
+/* light glows (tree, TV) add light on a dark map instead of darkening it */
+[data-skin="plain"][data-theme="dark"] .xmas .tree-glow, [data-skin="plain"][data-theme="dark"] .tv-glow { mix-blend-mode: screen; }
+@media (prefers-color-scheme: dark) { [data-skin="plain"]:not([data-theme="light"]) .xmas .tree-glow, [data-skin="plain"]:not([data-theme="light"]) .tv-glow { mix-blend-mode: screen; } }
