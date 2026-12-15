@@ -17,7 +17,30 @@ if (!process.env.TD_ADMIN_KEY && keyCount(app.db) === 0) {
   console.log(`\nAdmin API key (also in ${file}):\n  ${key}\n`);
 }
 
-const server = Bun.serve({ port, hostname: process.env.TD_HOST ?? "0.0.0.0", fetch: makeHandler(app, { adminKey: process.env.TD_ADMIN_KEY }) });
+const handler = makeHandler(app, { adminKey: process.env.TD_ADMIN_KEY });
+/** A module that serves this request's hostname (hostApp), if any */
+function hostAppFor(req: Request) {
+  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").split(":")[0];
+  for (const m of app.registry.enabled()) if (m.hostApp && m.hostApp.hosts(app.registry.config(m)).includes(host)) return m;
+  return null;
+}
+const server = Bun.serve({
+  port, hostname: process.env.TD_HOST ?? "0.0.0.0",
+  async fetch(req, srv) {
+    const m = hostAppFor(req);
+    if (m) {
+      const secret = process.env.TD_PROXY_SECRET;
+      if (!secret || req.headers.get("x-td-proxy") !== secret) return new Response("forbidden", { status: 403 });
+      return (await m.hostApp!.fetch(req, srv)) as Response;
+    }
+    return handler(req);
+  },
+  websocket: {
+    open(ws) { (ws.data as any)?.app?.hostApp?.websocket?.open?.(ws); },
+    close(ws) { (ws.data as any)?.app?.hostApp?.websocket?.close?.(ws); },
+    message(ws, msg) { (ws.data as any)?.app?.hostApp?.websocket?.message?.(ws, msg); },
+  },
+});
 console.log(`Ten druhý ${VERSION} on http://${server.hostname}:${server.port}  ·  modules: ${app.registry.enabled().map((m) => m.id).join(", ")}${app.plugins.length ? `  ·  plugins: ${app.plugins.join(", ")}` : ""}`);
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, async () => {
