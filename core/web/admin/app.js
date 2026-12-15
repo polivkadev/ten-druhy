@@ -286,45 +286,80 @@ const CATS = [
   ["demo", "Demo", "For trying Ten druhý without a real house. Turn them off once your setup works."],
   ["other", "Your plugins and others", "Plugins are your own modules, loaded from the plugins folder on the server. They aren't part of Ten druhý."],
 ];
+// Short copy per built-in module, in both languages (plugins use their own description and help)
+const MOD_COPY = {
+  gemini: { en: ["Google's Gemini models. Key from Google AI Studio."], cs: ["Modely Google Gemini. Klíč z Google AI Studia.", "Modely Google Gemini pro agenty. Klíč získáš v Google AI Studiu. Zároveň přepisuje mluvené dotazy z mikrofonu na mapě domu (každou nahrávku dvakrát, použije se jen při shodě)."] },
+  anthropic: { en: ["Claude models through the Anthropic API, paid per use."], cs: ["Modely Claude přes API Anthropicu, placené podle použití.", "Modely Claude přes API Anthropicu, platí se podle použití. Pokud máš předplatné Claude, použij místo toho modul Claude Code."] },
+  openai: { en: ["Any OpenAI-compatible API, including local models."], cs: ["Jakékoli API kompatibilní s OpenAI, i lokální modely.", "OpenAI samotné nebo lokální modely přes Ollamu, LM Studio či vLLM. Stačí základní URL, klíč není potřeba."] },
+  "claude-code": { en: ["Claude Code as the thorough agent, on a Claude subscription."], cs: ["Claude Code jako důkladný agent, s předplatným Claude.", "Spouští Claude Code (příkaz `claude`, funguje s předplatným Claude) jako agenta. Hodí se na pomalého, důkladného agenta. Nástroje Toho druhého dostává přes MCP, vlastní nástroje na soubory jen ty, které povolíš, třeba Read a Edit ve složce s poznámkami."] },
+  "home-assistant": { en: ["Finds, reads and controls devices in Home Assistant."], cs: ["Najde, přečte a ovládá zařízení v Home Assistantu.", "Připojí se k Home Assistantu dlouhodobým tokenem. Agenti pak hledají zařízení podle jména nebo místnosti, čtou jejich stav a volají služby, ale jen v doménách, které povolíš. `infoScripts` jim dovolí spouštět HA skripty, které vrací data (počasí, kalendáře, stav domu). Upozornění i mapa domu používají stejné připojení."] },
+  notifications: { en: ["Notifications on the light ring, the speaker and the phone."], cs: ["Upozornění na světelném kroužku, reproduktoru a telefonu.", "Druhy upozornění (pračka doprala, zpráva…) s barvou a větou. Rozsvítí kroužek a řekne to v místnosti, když tam někdo je, jinak pošle notifikaci na telefon nebo hodinky. V tichých hodinách jen svítí. Kdy se upozornění objeví a zmizí, nastavíš na stránce Upozornění."] },
+  "house-map": { en: ["A live map of your home at /map."], cs: ["Živá mapa domu na /map.", "Světla tam, kde opravdu jsou, žaluzie na oknech, spotřebiče, robotický vysavač, kalendář. Rodina může přepínat to, co je na mapě, nic jiného. Plán domu upravíš na stránce Mapa domu; mapa může mít i vlastní adresu a vzhled."] },
+  endpoints: { en: ["Your own webhooks: Twilio, WhatsApp Cloud API, shortcuts…"], cs: ["Vlastní webhooky: Twilio, WhatsApp Cloud API, zkratky…", "Tvoje webhooky na `/v1/hooks/<id>` pro jakoukoli službu: hovory a SMS přes Twilio, WhatsApp Cloud API, zkratky v telefonu, n8n. Popíšeš, kde je text, kdo smí volat, co odpovědět a jak poslat pozdní odpověď; předvolby vyplní většinu za tebe."] },
+  whatsapp: { en: ["WhatsApp through a linked device on your own number."], cs: ["WhatsApp přes propojené zařízení na vlastním čísle.", "Ten druhý se přihlásí k WhatsApp číslu jako propojené zařízení (jako WhatsApp Web): zdarma a bez účtu u Mety, ale neoficiálně. Odpovídá jen povoleným číslům. Propojíš ho QR kódem na stránce WhatsApp."] },
+  clock: { en: ["The current date and time."], cs: ["Aktuální datum a čas.", "Dává agentům aktuální datum a čas ve tvém časovém pásmu. Není co nastavovat, pokud server neběží v jiném pásmu."] },
+  "custom-tools": { en: ["Tools without code, and MCP servers."], cs: ["Vlastní nástroje bez programování a MCP servery.", "Nástroje bez kódu: zavolat API, spustit službu Home Assistantu nebo program na serveru; nebo připojit MCP server a použít všechny jeho nástroje. U každého nástroje řekneš, jestli jen čte, něco mění, nebo se nejdřív zeptá."] },
+  reminders: { en: ["Reminders and repeating tasks."], cs: ["Připomínky a opakované úkoly.", "Agenti umí nastavit připomínky a opakované úkoly („připomeň mi to v 7“, „každé pondělí shrň můj týden“). Přijdou tam, kde vznikly: na reproduktor, který to slyšel, do WhatsApp chatu."] },
+  "speech-hlas": { en: ["Text to speech and back, through a Hlas server."], cs: ["Převod textu na řeč a zpět přes server Hlas.", "Řeč přes server Hlas (nebo jiný se stejným API ve stylu OpenAI): hlas pro telefonáty a hlášení, přepis hlasovek z WhatsAppu."] },
+  "demo-house": { en: ["A pretend house for trying things out."], cs: ["Smyšlený dům na vyzkoušení.", "Smyšlený dům v paměti (čtyři místnosti, světla, pračka, dva lidé), abys mohl Toho druhého zkusit bez Home Assistantu. Až připojíš skutečný dům, vypni ho."] },
+  "demo-ai": { en: ["A pretend model that works offline."], cs: ["Smyšlený model, funguje offline.", "Model, který běží offline a rozumí pár požadavkům (světla, počasí, čas). Na vyzkoušení a do testů; skuteční agenti používají Gemini, Anthropic, OpenAI-kompatibilní modely nebo Claude Code."] },
+};
+const modSummary = (m) => (MOD_COPY[m.id]?.[LANG] ?? MOD_COPY[m.id]?.en)?.[0] ?? m.description;
+const modHelp = (m) => (LANG === "cs" ? MOD_COPY[m.id]?.cs?.[1] : null) ?? m.help ?? m.description;
+// settings that have their own page; the module's detail links there instead of showing raw JSON
+const MOD_PAGE = { notifications: ["notifications", "Notifications", ["kinds", "remindWhen"]], endpoints: ["endpoints", "Endpoints", ["endpoints"]], "custom-tools": ["custom", "Custom tools", ["tools", "mcpServers"]], whatsapp: ["whatsapp", "WhatsApp", ["allowed"]], "house-map": ["house", "House map", []], reminders: ["reminders", "Reminders", []] };
+const openMods = new Set();
+let modFilter = "all";
 async function pageModules() {
   const [mods, s] = await Promise.all([api("GET", "/v1/modules"), api("GET", "/v1/settings")]);
   const enabled = new Set(s["modules.enabled"] ?? []);
+  for (const m of mods) if (enabled.has(m.id) && m.missing?.length) openMods.add(m.id);
+  const nOn = mods.filter((m) => enabled.has(m.id)).length;
+  const show = (m) => modFilter === "all" || (modFilter === "on") === enabled.has(m.id);
   const sections = CATS.map(([cat, title, lead]) => {
-    const list = mods.filter((m) => (m.source === "plugin" ? "other" : m.category ?? "other") === cat);
+    const list = mods.filter((m) => (m.source === "plugin" ? "other" : m.category ?? "other") === cat).filter(show);
     if (!list.length) return null;
-    return h("section", { class: "section" }, h("h2", {}, title), h("p", { class: "sub" }, lead), h("div", { class: "panel" }, list.map((m) => moduleRow(m, s, enabled))));
+    return h("section", { class: "modgroup" }, h("div", { class: "modgroup-head" }, h("h2", {}, title), h("p", {}, lead)), h("div", { class: "modlist" }, list.map((m) => moduleRow(m, s, enabled))));
   });
-  return [pageHead("Modules", "Everything beyond the core is a module. Turn on what you use and fill in its settings; each one says what it needs. Channel modules such as WhatsApp start after a restart of the server.", { docs: "design.md" }),
-    attention ? h("div", { class: "notice" }, `${attention} module${attention > 1 ? "s are" : " is"} on but not set up yet. Look for “Needs setup” below.`) : null,
+  const seg = (id, label) => h("button", { type: "button", "aria-pressed": String(modFilter === id), onclick: () => { modFilter = id; render(); } }, label);
+  return [pageHead("Modules", "Everything beyond the core is a module. Switch on what you use; click a module to see what it does and set it up.", { docs: "modules.md" }),
+    attention ? h("div", { class: "notice" }, `${attention} module${attention > 1 ? "s are" : " is"} on but not set up yet.`) : null,
+    h("div", { class: "modbar" }, h("span", { class: "muted" }, `${nOn} ${LANG === "cs" ? "zapnuto" : "on"} · ${mods.length - nOn} ${LANG === "cs" ? "vypnuto" : "off"}`),
+      h("div", { class: "seg", role: "group", "aria-label": "Show" }, seg("all", "All"), seg("on", "On"), seg("off", "Off"))),
     sections];
-}
-function statusChip(m, on) {
-  if (!on) return h("span", { class: "chip" }, "Off");
-  if (m.missing?.length) return h("span", { class: "chip setup" }, "Needs setup");
-  return h("span", { class: "chip on" }, "On");
 }
 function moduleRow(m, s, enabled) {
   const cur = s[`modules.${m.id}`] ?? {};
   const on = enabled.has(m.id);
-  const fields = Object.entries(m.settings ?? {});
+  const open = openMods.has(m.id);
+  const page = MOD_PAGE[m.id];
+  const fields = Object.entries(m.settings ?? {}).filter(([k]) => !page?.[2].includes(k));
+  const needs = on && m.missing?.length;
   const toggle = h("label", { class: "switch", title: on ? "Turn off" : "Turn on" },
     h("input", { type: "checkbox", checked: on, "aria-label": `${m.name}: on or off`, onchange: (e) => guard(async () => {
       const next = new Set(enabled); e.target.checked ? next.add(m.id) : next.delete(m.id);
       await api("PUT", "/v1/settings/modules.enabled", { value: [...next] }); render();
     }, e.target.checked ? `${m.name} is on` : `${m.name} is off`) }), h("span", {}));
-  const form = fields.length ? h("details", { open: on && m.missing?.length ? true : null },
-    h("summary", {}, m.missing?.length && on ? "Set up" : "Settings"),
-    h("div", { class: "form" }, h("div", { class: "grid2" }, fields.map(([k, spec]) => settingField(m, k, spec, cur[k]))),
-      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => saveModule(m, cur) }, "Save settings")))) : null;
-  return h("div", { class: "mod" },
-    h("div", { class: "what" },
-      h("div", { class: "name" }, h("h3", {}, m.name), statusChip(m, on),
-        h("span", { class: "source" }, m.source === "plugin" ? `Your plugin · ${m.path ?? ""}` : "Built-in")),
-      h("p", { class: "help" }, m.help ? inlineMd(m.help) : m.description),
-      m.tools.length ? h("p", { class: "small muted" }, "Adds tools: ", m.tools.map((t) => t.name).join(", ")) : null,
-      m.providers.length ? h("p", { class: "small muted" }, "Model provider: ", m.providers.map((p) => p.id).join(", ")) : null,
+  const toggleOpen = () => { open ? openMods.delete(m.id) : openMods.add(m.id); render(); };
+  const tools = m.tools.map((t) => t.name);
+  const detail = open ? h("div", { class: "moddetail" },
+    h("p", { class: "help" }, inlineMd(modHelp(m))),
+    tools.length || m.providers.length ? h("div", { class: "facts" },
+      m.providers.length ? h("span", {}, h("b", {}, "Model provider"), " ", m.providers.map((p) => h("code", {}, p.id))) : null,
+      tools.length ? h("span", {}, h("b", {}, "Tools"), " ", tools.slice(0, 6).map((t) => h("code", {}, t)), tools.length > 6 ? h("a", { href: "#tools", class: "small" }, ` +${tools.length - 6}`) : null) : null) : null,
+    m.source === "plugin" ? h("p", { class: "small muted" }, "Your plugin, from ", h("code", {}, m.path ?? "the plugins folder"), ". It isn't part of Ten druhý.") : null,
+    h("div", { class: "row" },
+      page ? h("a", { href: `#${page[0]}`, class: "button" }, `${tr("Open", LANG)} ${tr(page[1], LANG)}`) : null,
       m.docs ? h("a", { href: `#docs/${m.docs}`, class: "small" }, "Read more") : null),
-    toggle, form);
+    fields.length ? h("div", { class: "form" }, h("div", { class: "grid2" }, fields.map(([k, spec]) => settingField(m, k, spec, cur[k]))),
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => saveModule(m, cur) }, "Save settings"))) : null) : null;
+  return h("div", { class: `modrow${on ? "" : " off"}${open ? " open" : ""}` },
+    toggle,
+    h("button", { type: "button", class: "modmain", "aria-expanded": String(open), onclick: toggleOpen },
+      h("span", { class: "modname" }, m.name, m.source === "plugin" ? h("span", { class: "tagpill" }, "Your plugin") : null, needs ? h("span", { class: "chip setup" }, "Needs setup") : null),
+      h("span", { class: "modsum" }, modSummary(m)),
+      h("span", { class: "chev", "aria-hidden": "true" }, "›")),
+    detail);
 }
 /** One setting as a proper control: text, secret, number, switch, list, key–value or JSON */
 function settingField(m, k, spec, value) {
