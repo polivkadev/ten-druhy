@@ -453,3 +453,10 @@ pre.log { font-size: 12px; max-height: 260px; overflow: auto; }
 .title-in { width: auto; flex: 1; }
 .card-body > .spread > .row:first-child { flex: 1; flex-wrap: nowrap; min-width: 240px; }
 .code-gutter { contain: size; box-sizing: content-box; }
+.toolgroups { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+@media (max-width: 600px) {
+  .seg { display: grid; grid-auto-flow: row; width: 100%; }
+  .seg button + button { border-left: 0; border-top: 1px solid var(--rule); }
+  .seg button { text-align: left; }
+  .head .actions { width: 100%; }
+}
