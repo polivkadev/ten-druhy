@@ -9,7 +9,7 @@ const T = {
   en: { ask: "Ask Ten druhý…", send: "Ask", speak: "Read answers aloud", who: "Who's asking", nobody: "someone", room: "Room", devices: "Devices", none: "Nothing on the map here.", edit: "Edit", done: "Done", save: "Save", saved: "Saved", key: "Enter the map's API key (a channel key) or an admin key.", signin: "Open the map", listening: "Listening…", thinking: "Thinking…", nostt: "Voice isn't set up on the server; type instead.", open: "Open", close: "Close", stop: "Stop", toggle: "Toggle", one: "One moment…" },
   cs: { ask: "Zeptej se…", send: "Zeptat se", speak: "Číst odpovědi nahlas", who: "Kdo se ptá", nobody: "někdo", room: "Místnost", devices: "Zařízení", none: "Tady na mapě nic není.", edit: "Upravit", done: "Hotovo", save: "Uložit", saved: "Uloženo", key: "Zadej klíč API mapy (klíč kanálu) nebo klíč správce.", signin: "Otevřít mapu", listening: "Poslouchám…", thinking: "Přemýšlím…", nostt: "Hlas na serveru není nastavený; napiš to.", open: "Otevřít", close: "Zavřít", stop: "Stop", toggle: "Přepnout", one: "Moment…" },
 };
-const lang = (navigator.language || "en").startsWith("cs") ? "cs" : "en";
+let lang = (navigator.language || "en").startsWith("cs") ? "cs" : "en";
 const t = (k) => T[lang][k];
 document.documentElement.lang = lang;
 
@@ -225,6 +225,7 @@ function render() {
   $app.replaceChildren(h("div", { class: "wrap" },
     h("header", {}, h("h1", {}, cfg.title || (lang === "cs" ? "Mapa domu" : "House map")),
       h("div", { class: "tabs" }, cfg.house.floors.map((x) => h("button", { class: x.id === f.id ? "on" : "", onclick: () => { floorId = x.id; selRoom = selDev = null; render(); } }, x.name)),
+        h("button", { onclick: async () => { lang = lang === "cs" ? "en" : "cs"; document.documentElement.lang = lang; try { await api("PUT", "/v1/prefs", { lang }); } catch {} render(); } }, lang === "cs" ? "EN" : "CZ"),
         cfg.canEdit ? h("button", { onclick: async () => { editing = !editing; tool = null; draft = []; if (editing && !haList) haList = await api("GET", "/v1/m/house-map/ha").catch(() => ({ areas: [], entities: [] })); render(); } }, editing ? t("done") : t("edit")) : null)),
     h("div", { class: "stage" }, h("div", { class: "paper" }, drawMap()), side),
     h("div", { class: "ask" },
@@ -239,6 +240,7 @@ function render() {
 
 async function load() {
   try {
+    try { const p = await api("GET", "/v1/prefs"); if (p.lang) { lang = p.lang; document.documentElement.lang = lang; } } catch {}
     cfg = await api("GET", "/v1/m/house-map/config" + location.search);
     floorId = cfg.house.floors[0]?.id ?? null;
     if (!floorId) cfg.house.floors.push({ id: "ground", name: lang === "cs" ? "Přízemí" : "Ground floor", width: 1000, height: 700, rooms: [], devices: [] }), floorId = "ground";

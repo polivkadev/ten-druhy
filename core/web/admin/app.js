@@ -1,5 +1,10 @@
 // Ten druhý admin UI. Plain JS, no build. Talks only to the server's /v1 API with an admin key.
+import { translateDom, tr } from "/admin/i18n.js";
 const $app = document.getElementById("app");
+let LANG = (navigator.language || "en").startsWith("cs") ? "cs" : "en";
+// Everything that appears on the page is translated (Czech), including toasts and late updates
+new MutationObserver((muts) => { if (LANG !== "cs") return; for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType === 1) translateDom(n, LANG); else if (n.nodeType === 3 && n.parentElement) translateDom(n.parentElement, LANG); } })
+  .observe(document.body, { childList: true, subtree: true });
 let KEY = "";
 try { KEY = localStorage.getItem("td-admin-key") || ""; } catch {}
 
@@ -23,7 +28,7 @@ async function api(method, path, body) {
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
 }
-function toast(msg) { const t = h("div", { class: "toast", role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), 2600); }
+function toast(msg) { msg = tr(msg, LANG); const t = h("div", { class: "toast", role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), 2600); }
 async function guard(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); } catch (e) { toast(e.message); } }
 const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "";
 const list = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -45,6 +50,7 @@ function shell(page, content) {
       PAGES.map(([id, name]) => h("a", { href: `#${id}`, class: page === id ? "on" : "" }, name)),
       h("div", { class: "sep" }),
       h("a", { href: "/map/" }, "House map ↗"),
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); setLang(LANG === "cs" ? "en" : "cs"); } }, LANG === "cs" ? "English" : "Čeština"),
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); logout(); } }, "Sign out")),
     h("main", {}, content));
 }
@@ -454,9 +460,15 @@ function download(obj) {
   document.body.append(a); a.click(); a.remove();
 }
 
+async function setLang(l) {
+  LANG = l; document.documentElement.lang = l;
+  try { await api("PUT", "/v1/prefs", { lang: l }); } catch {}
+  location.reload();
+}
+
 // ---------- router ----------
 const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, custom: pageCustom, reminders: pageReminders, whatsapp: pageWhatsapp, profile: pageProfile };
-let proxyChecked = false, proxyOk = false;
+let proxyChecked = false, proxyOk = false, prefsLoaded = false;
 async function render() {
   if (!proxyChecked) {
     proxyChecked = true;
@@ -464,6 +476,7 @@ async function render() {
     if (proxyOk) { KEY = ""; try { localStorage.removeItem("td-admin-key"); } catch {} }
   }
   if (!KEY && !proxyOk) { $app.replaceChildren(login()); return; }
+  if (!prefsLoaded) { prefsLoaded = true; try { const p = await api("GET", "/v1/prefs"); if (p.lang) LANG = p.lang; } catch {} document.documentElement.lang = LANG; }
   const [page, arg] = (location.hash.slice(1) || "try").split("/");
   const fn = ROUTES[page] ?? pageTry;
   $app.replaceChildren(shell(page, h("p", { class: "muted" }, "Loading…")));

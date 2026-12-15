@@ -134,6 +134,20 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
 
     if (p === "/v1/whoami" && m === "GET") return json({ role: key.role, channel: key.channel, user: key.user_id, name: key.name });
 
+    // --- personal preferences of the web apps (UI language…), stored per user ---
+    if (p === "/v1/prefs") {
+      const who = key.user_id ?? key.name.replace(/^proxy:/, "");
+      const k = `prefs.${who}`;
+      if (m === "GET") return json(settings.get(k, {}));
+      if (m === "PUT") {
+        const b = await body(req);
+        const next = { ...settings.get(k, {} as Record<string, unknown>) };
+        if (typeof b.lang === "string" && ["cs", "en"].includes(b.lang)) next.lang = b.lang;
+        settings.set(k, next);
+        return json(next);
+      }
+    }
+
     // --- turns (channels and admins) ---
     if (p === "/v1/turn" && m === "POST") {
       const b = await body(req);

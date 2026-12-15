@@ -250,3 +250,12 @@ describe("web app API prefix", () => {
     delete process.env.TD_PROXY_SECRET;
   });
 });
+
+describe("prefs", () => {
+  test("stored per user", async () => {
+    const h = makeHandler(app);
+    const k = createKey(app.db, "u", "channel", { channel: "map", user: "pavel" });
+    await h(new Request("http://x/v1/prefs", { method: "PUT", headers: { authorization: `Bearer ${k}` }, body: JSON.stringify({ lang: "cs" }) }));
+    expect(await (await h(new Request("http://x/v1/prefs", { headers: { authorization: `Bearer ${k}` } }))).json()).toEqual({ lang: "cs" });
+  });
+});
