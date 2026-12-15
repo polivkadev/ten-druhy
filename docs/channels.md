@@ -1,6 +1,6 @@
 # Channels
 
-Every channel calls the same `POST /v1/turn`. A channel key (admin UI → Users & keys) pins the channel name, and optionally the user, so a channel can't pretend to be another.
+Every channel calls the same `POST /v1/turn`. A channel key (admin → People and keys) pins the channel name, and optionally the user, so a channel can't pretend to be another.
 
 | Channel | How |
 |---|---|
@@ -17,7 +17,7 @@ Every channel calls the same `POST /v1/turn`. A channel key (admin UI → Users 
 
 ## Custom endpoints
 
-Connect a service without writing code. Each endpoint is `POST /v1/hooks/<id>` (and `GET` for verification handshakes), defined in the admin UI → **Endpoints**:
+Connect a service without writing code. Each endpoint is `POST /v1/hooks/<id>` (and `GET` for verification handshakes), defined in the admin → **Webhooks**:
 
 | Part | What it does |
 |---|---|
@@ -31,7 +31,7 @@ Connect a service without writing code. Each endpoint is `POST /v1/hooks/<id>` (
 
 Templates use `{{answer}}`, `{{text}}`, `{{from}}`, `{{user}}`, `{{action}}`, `{{input.<path>}}`, `{{query.<name>}}` and `{{secret.<NAME>}}`, escaped for the output type; force it with `|xml`, `|json`, `|url` or `|raw`. Secrets live in the module's `secrets` setting, never in the endpoint and never in profile exports.
 
-**Presets** (admin UI → Endpoints → Add from a preset):
+**Presets** (admin → Webhooks → Add a webhook):
 
 - **Phone calls (Twilio Voice):** set the number's voice webhook to `<server>/v1/hooks/<id>`. Allowed callers get a spoken conversation (`<Gather input="speech">`); an `action` can toggle the garage door on every call. Caller ID can be spoofed, so don't give phone callers anything you wouldn't give a stranger who knows your number.
 - **SMS or WhatsApp through Twilio:** the messaging webhook; answers come back as TwiML, late answers through Twilio's REST API.
@@ -43,7 +43,7 @@ Templates use `{{answer}}`, `{{text}}`, `{{from}}`, `{{user}}`, `{{action}}`, `{
 The optional `whatsapp` module links a spare number as a WhatsApp device through [Baileys](https://github.com/WhiskeySockets/Baileys). It's free and needs no Meta account, but it's unofficial: WhatsApp could ban the number.
 
 1. `bun add baileys` next to the core (it's an optional dependency), enable the `whatsapp` module and set `allowed`: `{"420777123456": "pavel"}` (number in digits → user id, or `null`).
-2. Restart, open the admin UI → **WhatsApp (linked)**, and scan the QR code on the spare phone (*WhatsApp → Linked devices → Link a device*).
+2. Restart, open the admin → **Channels → WhatsApp**, and scan the QR code on the spare phone (*WhatsApp → Linked devices → Link a device*).
 3. Write to the spare number from an allowed phone. Other numbers and groups are ignored.
 
 Late answers (the deep agent) and confirmation questions arrive in the same chat; reply "yes" to confirm. Voice notes get a polite "please write" for now.

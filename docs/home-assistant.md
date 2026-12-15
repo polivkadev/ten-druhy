@@ -7,7 +7,7 @@ Two parts, use either or both:
 
 ## Install the integration
 
-HACS → ⋮ → *Custom repositories* → `https://github.com/polivkadev/ten-druhy`, type *Integration* → install *Ten druhý* → restart HA → *Settings → Devices & services → Add integration → Ten druhý*. Enter the server URL and a **channel key** for the `voice` channel (admin UI → Keys, or `POST /v1/keys {"name": "home assistant", "channel": "voice"}`). Then pick *Ten druhý* as the conversation agent of your pipeline.
+HACS → ⋮ → *Custom repositories* → `https://github.com/polivkadev/ten-druhy`, type *Integration* → install *Ten druhý* → restart HA → *Settings → Devices & services → Add integration → Ten druhý*. Enter the server URL and a **channel key** for the `voice` channel (admin → People and keys, or `POST /v1/keys {"name": "home assistant", "channel": "voice"}`). Then pick *Ten druhý* as the conversation agent of your pipeline.
 
 What it sends with each turn: the text, the language, a session (the conversation id), and context: the satellite, the device and **the room** it's in, so "turn on the light" can mean this room.
 

@@ -1,6 +1,6 @@
 # API
 
-Every request needs `Authorization: Bearer <key>` except `/health`, public webhooks and requests that come through the login proxy. Create keys in the admin under **Users & keys**: a **channel key** can only send requests as its channel and read its own; an **admin key** can do everything.
+Every request needs `Authorization: Bearer <key>` except `/health`, public webhooks and requests that come through the login proxy. Create keys in the admin under **People and keys**: a **channel key** can only send requests as its channel and read its own; an **admin key** can do everything.
 
 ## Talking to the assistant
 

@@ -3,9 +3,11 @@ import rough from "./vendor/rough.esm.js";
 // Mounted at "/" (its own host) or under a path (e.g. /map on the main host): API calls stay relative to it
 const BASE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const PLAIN = document.documentElement.dataset.skin === "plain";
+{ const t = new URLSearchParams(location.search).get("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; }
+const cssVar = (n, fallback) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fallback;
 
 // hand-drawn ink: rough.js turns every line into a wobbly pen stroke. Seeded per shape, so it looks the same on every render.
-const INK = document.documentElement.dataset.skin === "plain" ? "#24352d" : "#3b2414";
+const INK = PLAIN ? cssVar("--ink", "#24352d") : "#3b2414";
 let rc = null, seedN = 1;
 function sketch(parent, kind, args, opts = {}) {
   // the plain skin draws clean straight lines; the parchment skin keeps the hand-drawn ink
@@ -92,6 +94,7 @@ function buildFloors() {
   const host = $("#floors");
   const tabs = $("#tabs");
   host.innerHTML = "";
+  host.style.setProperty("--floors", String(FLOORS.length || 1));
   tabs.innerHTML = "";
   const saved = sessionStorage.getItem("floor") ?? FLOORS[0].id;
 
@@ -125,7 +128,7 @@ function buildFloors() {
       el("rect", { x: x + 6, y: y + 6, width: w - 12, height: h - 12, class: "room-shape" }, g);
       sketch(g, "rectangle", [x + 6, y + 6, w - 12, h - 12], { strokeWidth: 3.2, roughness: 2.4 });
       if (r.stairs) {
-        for (let yy = y + 30; yy < y + h - 10; yy += 28) sketch(g, "line", [x + 14, yy, x + w - 14, yy], { stroke: PLAIN ? "#9aaaa2" : "#7a5a3a", strokeWidth: 2.2, roughness: 1.2 });
+        for (let yy = y + 30; yy < y + h - 10; yy += 28) sketch(g, "line", [x + 14, yy, x + w - 14, yy], { stroke: PLAIN ? cssVar("--stair", "#9aaaa2") : "#7a5a3a", strokeWidth: 2.2, roughness: 1.2 });
       }
       const [lx, ly] = r.label;
       const rot = r.vertical ? `rotate(-90 ${lx} ${ly})` : PLAIN ? "" : `rotate(${((lx * 7 + ly) % 5) - 2} ${lx} ${ly})`;
@@ -138,7 +141,7 @@ function buildFloors() {
     // outer walls: a heavy wobbly stroke drawn twice, like a quill going over it again
     sketch(ink, "rectangle", [-8, -8, W + 16, H + 16], { strokeWidth: 9, roughness: 1.3, bowing: 2, disableMultiStroke: true });
     sketch(ink, "rectangle", [-8, -8, W + 16, H + 16], { strokeWidth: 3, roughness: 2.2, bowing: 3 });
-    sketch(ink, "rectangle", [4, 4, W - 8, H - 8], { strokeWidth: 1.6, roughness: 1.8, stroke: PLAIN ? "#5d6f66" : "#6b4a2e" });
+    sketch(ink, "rectangle", [4, 4, W - 8, H - 8], { strokeWidth: 1.6, roughness: 1.8, stroke: PLAIN ? cssVar("--ink-soft", "#5d6f66") : "#6b4a2e" });
     // what lies beyond the walls
     const out = el("g", { class: "beyond" }, svg);
     el("text", { x: W / 2, y: -42 }, out).textContent = "~ zahrada ~";
@@ -585,12 +588,20 @@ function renderStatus() {
   const sun = st["sun.sun"];
   if (sun?.a?.next_setting && sun.s === "above_horizon" && Date.now() < Date.parse(sun.a.next_setting)) parts.push(`<span>slunce zapadá v <b>${fmtTime(sun.a.next_setting)}</b></span>`);
   else if (sun?.a?.next_rising) parts.push(`<span>slunce vyjde v <b>${fmtTime(sun.a.next_rising)}</b></span>`);
+  if (parts.length && /slunce/.test(parts.at(-1))) parts[parts.length - 1] = parts.at(-1).replace("<span>", '<span class="sun">');
   const lit = new Set(FLOORS.flatMap((f) => f.rooms.flatMap((r) => r.lights || [])).map((l) => l.id).filter(on)).size; // stairs lights are drawn on both floors
   parts.push(`<span>svítí <b>${lit}</b> ${lit === 1 ? "světlo" : lit >= 2 && lit <= 4 ? "světla" : "světel"}</span>`);
   if (known(INFO.garage.cover)) parts.push(`<span>garáž <b>${COVER[S(INFO.garage.cover)] ?? S(INFO.garage.cover)}</b></span>`);
   const next = agendaNow();
   parts.push(`<button class="cal" id="cal-open" title="Kalendář">📜 ${next ? esc(next) : "kalendář"}</button>`);
   $("#status").innerHTML = parts.join("");
+  calFab(next);
+}
+function calFab(next) {
+  let fab = document.getElementById("cal-fab");
+  if (!fab) { fab = document.createElement("button"); fab.id = "cal-fab"; fab.className = "cal-fab"; fab.type = "button"; fab.onclick = openAgenda; document.body.append(fab); }
+  fab.innerHTML = `<span aria-hidden="true">📅</span><span>${next ? esc(next) : "Kalendář"}</span>`;
+  fab.setAttribute("aria-label", `Kalendář${next ? `: ${next}` : ""}`);
 }
 
 // ---------- calendar note ----------
@@ -627,6 +638,7 @@ function agendaHtml() {
   return html;
 }
 $("#status").addEventListener("click", (e) => { if (e.target.closest("#cal-open")) openAgenda(); });
+calFab(null);
 
 function renderPeople() {
   const extra = unplaced.length ? `<span class="muted" title="${esc(unplaced.join(", "))}">${unplaced.length} ${unplaced.length === 1 ? "věc" : unplaced.length < 5 ? "věci" : "věcí"} z HA bez místnosti na mapě</span>` : "";
@@ -854,13 +866,13 @@ document.fonts?.ready.then(fitLabels);
 // ---------- the assistant: ask by text or voice, with the open room as context ----------
 (() => {
   const btn = document.createElement("button");
-  btn.className = "ask-fab"; btn.type = "button"; btn.setAttribute("aria-label", "Zeptat se Toho druhého");
-  btn.innerHTML = '<span class="ask-ring" aria-hidden="true"></span><span>Zeptat se</span>';
+  btn.className = "ask-fab"; btn.type = "button"; btn.setAttribute("aria-label", "Napsat Tomu druhému");
+  btn.innerHTML = '<span class="ask-ring" aria-hidden="true"></span><span>Ten druhý</span>';
   const panel = document.createElement("section");
   panel.className = "ask-panel parchment"; panel.hidden = true; panel.setAttribute("aria-label", "Ten druhý");
   panel.innerHTML = `<header><b>Ten druhý</b><span class="ask-room"></span><button type="button" class="close" aria-label="Zavřít">×</button></header>
     <div class="ask-log" aria-live="polite"><p class="ask-hint">Zeptej se na cokoli v domě: „zhasni v obýváku“, „kdy dopere pračka?“, „co mám zítra?“</p></div>
-    <form class="ask-form"><input type="text" name="q" placeholder="Napiš, nebo podrž mikrofon…" autocomplete="off" aria-label="Otázka">
+    <form class="ask-form"><input type="text" name="q" placeholder="Napiš, nebo klepni na mikrofon…" autocomplete="off" aria-label="Otázka">
       <button type="button" class="ask-mic" aria-label="Mluvit">🎤</button><button type="submit" class="ask-send">Poslat</button></form>
     <label class="ask-speak"><input type="checkbox"> číst odpovědi nahlas</label>`;
   document.body.append(btn, panel);
@@ -901,30 +913,42 @@ document.fonts?.ready.then(fitLabels);
     pcm.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 0x7fff, true));
     return new Blob([buf], { type: "audio/wav" });
   }
-  // microphone: the server's speech-to-text when it has one, otherwise the browser's own recognition
+  // microphone: the server's speech-to-text when it has one, otherwise the browser's own recognition.
+  // Every step says what's happening, so a blocked microphone is never a silent click.
   let rec = null;
+  const micState = (on) => { mic.classList.toggle("rec", on); mic.setAttribute("aria-pressed", String(on)); input.placeholder = on ? "Poslouchám… klepni znovu a pošlu to" : "Napiš, nebo klepni na mikrofon…"; };
+  const micError = (e) => {
+    const n = e?.name ?? "";
+    add("bot", n === "NotAllowedError" || n === "SecurityError" ? "Mikrofon je zakázaný. Povol ho v prohlížeči (ikona vedle adresy) a zkus to znovu."
+      : n === "NotFoundError" ? "Nenašel jsem žádný mikrofon." : `Mikrofon nejde: ${e?.message ?? n ?? "neznámá chyba"}`);
+  };
   mic.onclick = async () => {
     if (rec) { rec.stop(); return; }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { add("bot", "Mikrofon jde jen přes zabezpečené spojení (https)."); return; }
+    // ask for the microphone first, inside the click, so the browser shows its prompt
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { micError(e); return; }
     const server = await fetch(BASE + "/api/stt").then((r) => r.ok).catch(() => false);
     if (server && window.MediaRecorder) {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
-      if (!stream) return;
       const chunks = []; rec = new MediaRecorder(stream);
       rec.ondataavailable = (e) => chunks.push(e.data);
       rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop()); mic.classList.remove("rec"); const type = rec.mimeType; rec = null;
+        stream.getTracks().forEach((t) => t.stop()); micState(false); const type = rec.mimeType; rec = null;
+        const wait = add("bot", "Přepisuju…");
         const wav = await toWav16k(new Blob(chunks, { type })).catch(() => null);
-        if (!wav) { add("bot", "Nahrávka se nepovedla."); return; }
+        if (!wav) { wait.textContent = "Nahrávka se nepovedla."; return; }
         const r = await fetch(BASE + "/api/stt", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav }).then((r) => r.json()).catch(() => ({}));
-        if (r.text) ask(r.text); else add("bot", "Nerozuměl jsem.");
+        wait.remove();
+        if (r.text) ask(r.text); else add("bot", "Nerozuměl jsem, zkus to znovu.");
       };
-      rec.start(); mic.classList.add("rec"); setTimeout(() => rec?.state === "recording" && rec.stop(), 8000);
+      rec.start(); micState(true); setTimeout(() => rec?.state === "recording" && rec.stop(), 12000);
       return;
     }
+    stream.getTracks().forEach((t) => t.stop());
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { add("bot", "Mikrofon tady nejde, napiš to."); return; }
-    const r = new SR(); r.lang = "cs-CZ"; mic.classList.add("rec");
-    r.onresult = (e) => ask(e.results[0][0].transcript); r.onend = () => mic.classList.remove("rec"); r.start();
+    if (!SR) { add("bot", "Tady mikrofon neumím, napiš to prosím."); return; }
+    const r = new SR(); r.lang = "cs-CZ"; micState(true);
+    r.onresult = (e) => ask(e.results[0][0].transcript); r.onerror = (e) => micError({ name: e.error, message: e.error }); r.onend = () => micState(false); r.start();
   };
 })();
 

@@ -381,7 +381,7 @@ input.kelvin::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; 
 /* ---------- wide screens: floors close together, a side column with the calendar and the assistant ---------- */
 .side { display: none; }
 @media (min-width: 821px) {
-  .floors { gap: clamp(8px, 1.2vw, 20px); }
+  .floors { gap: clamp(8px, 1.2vw, 20px); grid-template-columns: repeat(var(--floors, 2), minmax(0, 1fr)); }
   .floor:first-child:not(:last-child) { align-items: flex-end; }
   .floor:last-child:not(:first-child) { align-items: flex-start; }
 }

@@ -107,7 +107,23 @@ const reminders: Module = {
       },
     },
   ],
-  routes: [{ method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all()) }],
+  routes: [
+    { method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all()) },
+    {
+      method: "POST", path: "/add", auth: "admin",
+      async handle(req) {
+        const b = await req.json().catch(() => ({})) as Partial<Reminder>;
+        const at = new Date(String(b.at));
+        if (!b.text?.trim() || isNaN(at.getTime())) return Response.json({ error: "text and at are required" }, { status: 400 });
+        const r: Reminder = { id: newId().slice(0, 8), at: at.toISOString(), text: b.text.trim(), kind: b.kind === "task" ? "task" : "message",
+          repeat: (["daily", "weekdays", "weekly"].includes(String(b.repeat)) ? b.repeat : "none") as Reminder["repeat"],
+          channel: String(b.channel || "whatsapp"), user: b.user ?? null, session: `admin:${Date.now()}`, created: new Date().toISOString() };
+        save([...all(), r]);
+        return Response.json(r);
+      },
+    },
+    { method: "DELETE", path: "/:id", auth: "admin", handle: (_r, ctx) => { const list = all(); save(list.filter((r) => r.id !== ctx.params.id)); return Response.json({ ok: list.length !== all().length }); } },
+  ],
 };
 
 export default reminders;

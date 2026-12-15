@@ -9,7 +9,7 @@ cd core && bun install
 TD_DEMO=1 bun src/index.ts
 ```
 
-The first start prints an admin key. Open `http://localhost:8787/admin/`, paste the key, and you're in. Demo mode has a pretend house and an offline pretend model, so you can try everything without Home Assistant or an API key. Ask it "turn on the kitchen light" on the **Try it** page.
+The first start prints an admin key. Open `http://localhost:8787/admin/`, paste the key, and you're in. Demo mode has a pretend house and an offline pretend model, so you can try everything without Home Assistant or an API key. Ask it "turn on the kitchen light" in the chat bubble (bottom right).
 
 With Docker: `docker compose up -d`, then read the key with `docker compose logs`.
 
@@ -18,8 +18,8 @@ With Docker: `docker compose up -d`, then read the key with `docker compose logs
 1. **Give it a model.** Modules → Models: turn on Gemini, Anthropic, an OpenAI-compatible server or Claude Code and add its key. Then on **Agents** set the fast agent to that provider and model.
 2. **Connect your house.** Modules → Home: turn on Home Assistant with its URL and a long-lived access token. Turn the demo modules off.
 3. **Talk to it.** Install the Home Assistant integration (see [Home Assistant](home-assistant.md)) and pick Ten druhý as the conversation agent of your voice pipeline. Or add a channel: [Channels](channels.md).
-4. **Decide who answers what.** Agents and Routing rules: a fast agent for the house, a slower deep agent for notes and mail. The rule tester shows which rule fires for a sentence.
-5. **Give it a character.** Personas: the text every agent speaks with, plus a style per channel (short and spoken for voice, formatted for chat).
+4. **Decide who answers what.** Agents and Who answers: a fast agent for the house, a slower deep agent for notes and mail. The rule tester shows which rule fires for a sentence.
+5. **Give it a character.** Personality: the text every agent speaks with, plus a style per channel (short and spoken for voice, formatted for chat).
 
 ## The words used here
 
@@ -27,7 +27,7 @@ With Docker: `docker compose up -d`, then read the key with `docker compose logs
 |---|---|
 | Channel | Where a request comes from: `voice`, `whatsapp`, `map`, `phone`… Rules and persona styles use it. |
 | Agent | A model with its own instructions, tools and time budget. |
-| Routing rule | "Requests like this go to that agent." Checked from the top; the first match wins. |
+| Rule (Who answers) | "Requests like this go to that agent." Checked from the top; the first match wins. |
 | Tool | Something an agent can do: read a sensor, switch a light, send a mail. `read`, `write` or `confirm` (waits for "yes"). |
 | Module | A piece you switch on: a model provider, Home Assistant, a channel, tools. |
 | Plugin | Your own module, loaded from the plugins folder. See [Modules and plugins](modules.md). |

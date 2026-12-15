@@ -155,6 +155,8 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
         const b = await body(req);
         const next = { ...settings.get(k, {} as Record<string, unknown>) };
         if (typeof b.lang === "string" && ["cs", "en"].includes(b.lang)) next.lang = b.lang;
+        if (typeof b.theme === "string" && ["auto", "light", "dark"].includes(b.theme)) next.theme = b.theme;
+        if (typeof b.chat === "boolean") next.chat = b.chat;
         settings.set(k, next);
         return json(next);
       }
@@ -267,14 +269,36 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const { readdirSync, existsSync } = await import("node:fs");
       const dir = new URL("../../docs/", import.meta.url).pathname;
       if (!existsSync(dir)) return json([]);
+      const lang = url.searchParams.get("lang") === "cs" ? "cs" : "en";
       const files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
-      return json(await Promise.all(files.map(async (f) => ({ name: f, title: ((await Bun.file(dir + f).text()).match(/^# (.+)$/m)?.[1] ?? f) }))));
+      // docs/cs/<same name>.md is the Czech version where it exists
+      const pick = (f: string) => (lang === "cs" && existsSync(`${dir}cs/${f}`) ? `${dir}cs/${f}` : dir + f);
+      return json(await Promise.all(files.map(async (f) => ({ name: f, translated: pick(f) !== dir + f, title: ((await Bun.file(pick(f)).text()).match(/^# (.+)$/m)?.[1] ?? f) }))));
     }
     const doc = p.match(/^\/v1\/docs\/([\w.-]+\.md)$/);
     if (doc && m === "GET") {
-      const f = Bun.file(new URL(`../../docs/${doc[1]}`, import.meta.url));
+      const cs = Bun.file(new URL(`../../docs/cs/${doc[1]}`, import.meta.url));
+      const f = url.searchParams.get("lang") === "cs" && (await cs.exists()) ? cs : Bun.file(new URL(`../../docs/${doc[1]}`, import.meta.url));
       if (!(await f.exists())) throw new HttpError(404, "no such doc");
       return new Response(await f.text(), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+    }
+
+    // --- channels: every way requests come in, with its answer style and how much it's used ---
+    if (p === "/v1/channels" && m === "GET") {
+      admin(key);
+      const names = new Set<string>(["voice", "chat"]);
+      for (const k of Object.keys(redacted(app))) if (k.startsWith("channels.")) names.add(k.slice(9));
+      const used = app.db.query("SELECT channel, COUNT(*) AS n, MAX(created) AS last FROM turns GROUP BY channel").all() as { channel: string; n: number; last: string }[];
+      for (const u of used) names.add(u.channel);
+      const endpoints = ((settings.get("modules.endpoints", {}) as { endpoints?: { id: string; name?: string; channel: string }[] }).endpoints ?? []);
+      for (const e of endpoints) names.add(e.channel);
+      const rules = settings.rules();
+      return json([...names].sort().map((name) => {
+        const u = used.find((x) => x.channel === name);
+        return { name, style: settings.channel(name).style, requests: u?.n ?? 0, last: u?.last ?? null,
+          endpoints: endpoints.filter((e) => e.channel === name).map((e) => ({ id: e.id, name: e.name ?? e.id })),
+          rules: rules.filter((r) => r.match?.channels?.includes(name)).map((r) => ({ id: r.id, name: r.name, agent: r.agent })) };
+      }));
     }
 
     // --- users ---
