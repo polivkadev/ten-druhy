@@ -73,3 +73,13 @@ svg.map { width: 100%; height: 100%; display: block; touch-action: none; }
 }
 /* parchment: text outside the paper sits on the dark table */
 [data-skin="parchment"] header h1, [data-skin="parchment"] .ask > .small, [data-skin="parchment"] .ask > .small label { color: #EBDDBE; }
+
+/* night look (after sunset) */
+.night[data-skin="parchment"] .paper { background: radial-gradient(ellipse at 30% 20%, #5A4A33 0%, #3E3222 60%, #2A2117 100%); }
+.night[data-skin="parchment"] { --ink: #E8D9B5; --muted: #C9B48A; --room: rgba(0,0,0,.12); --glow: rgba(255, 170, 60, .8); }
+.night[data-skin="parchment"] .dev circle.body { fill: #3E3222; }
+.night[data-skin="parchment"] .dev.on circle.body { fill: var(--on); }
+.night:not([data-skin="parchment"]) .paper { filter: brightness(.85); }
+#note { min-height: 1em; }
+[data-skin="parchment"] #note { color: #EBDDBE; }
+input[type=range] { width: 100%; accent-color: var(--accent); }

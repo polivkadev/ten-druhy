@@ -37,7 +37,8 @@ async function api(method, path, body, raw) {
   return data;
 }
 const floor = () => cfg.house.floors.find((f) => f.id === floorId) ?? cfg.house.floors[0];
-const glyph = { light: "✦", switch: "⏻", cover: "▤", sensor: "°", media: "♫", vacuum: "◎", climate: "♨" };
+const glyph = { light: "✦", switch: "⏻", cover: "▤", sensor: "°", media: "♫", vacuum: "◎", climate: "♨", appliance: "▣" };
+let meta = { night: false, events: [] }, confirming = null;
 
 // ---------- drawing ----------
 function centroid(poly) { const n = poly.length; return [poly.reduce((a, p) => a + p[0], 0) / n, poly.reduce((a, p) => a + p[1], 0) / n]; }
@@ -84,12 +85,20 @@ function dragDevice(svg, g, d) {
 
 // ---------- actions ----------
 async function quick(d) {
-  if (d.kind === "sensor") { selDev = d.id; render(); return; }
-  if (d.kind === "cover") { selDev = d.id; selRoom = null; render(); return; }
+  if (["sensor", "appliance", "cover", "vacuum"].includes(d.kind) || d.confirm || d.extra?.length) { selDev = d.id; selRoom = null; renderStage(); return; }
   try { await api("POST", "/v1/m/house-map/action", { device: d.id, action: "toggle" }); await refresh(); } catch (e) { say(e.message); }
 }
-async function act(d, action) { try { await api("POST", "/v1/m/house-map/action", { device: d.id, action }); await refresh(); } catch (e) { say(e.message); } }
-async function refresh() { try { state = await api("GET", "/v1/m/house-map/state"); } catch {} renderStage(); }
+async function act(d, action, value) {
+  if (d.confirm && confirming !== `${d.id}:${action}`) { confirming = `${d.id}:${action}`; renderStage(); return; }
+  confirming = null;
+  try { await api("POST", "/v1/m/house-map/action", { device: d.id, action, value }); await refresh(); } catch (e) { say(e.message); }
+}
+async function refresh() {
+  try { state = await api("GET", "/v1/m/house-map/state"); } catch {}
+  try { meta = await api("GET", "/v1/m/house-map/meta"); document.documentElement.classList.toggle("night", !!meta.night); const n = document.getElementById("note"); if (n) n.textContent = noteText(); } catch {}
+  renderStage();
+}
+const noteText = () => meta.events?.length ? `📜 ${meta.events.join(" · ")}` : "";
 /** Redraws only the map and the side card (keeps what's typed in the ask box) */
 function renderStage() {
   const stage = document.querySelector(".stage");
@@ -197,9 +206,16 @@ function sidePanel() {
   const dev = f.devices.find((d) => d.id === selDev);
   if (dev) {
     const st = state[dev.id] ?? {};
-    const buttons = dev.kind === "cover" ? [["open", t("open")], ["stop", t("stop")], ["close", t("close")]] : dev.kind === "sensor" ? [] : [["toggle", t("toggle")]];
+    const buttons = dev.kind === "cover" ? [["open", t("open")], ["stop", t("stop")], ["close", t("close")]]
+      : dev.kind === "vacuum" ? [["start", lang === "cs" ? "Uklidit" : "Clean"], ["stop", t("stop")], ["home", lang === "cs" ? "Domů" : "Dock"]]
+      : ["sensor", "appliance"].includes(dev.kind) ? [] : [["toggle", t("toggle")]];
+    const ask = confirming?.startsWith(`${dev.id}:`) ? h("div", { class: "row" }, h("b", {}, lang === "cs" ? "Opravdu?" : "Are you sure?"),
+      h("button", { class: "primary", onclick: () => act(dev, confirming.split(":")[1]) }, lang === "cs" ? "Ano" : "Yes"), h("button", { onclick: () => { confirming = null; renderStage(); } }, lang === "cs" ? "Ne" : "No")) : null;
+    const slider = dev.kind === "light" && st.on ? h("label", {}, lang === "cs" ? "Jas" : "Brightness",
+      h("input", { type: "range", min: 1, max: 100, value: st.brightness ?? 100, onchange: (e) => act(dev, "brightness", Number(e.target.value)) })) : null;
     return h("div", { class: "card" }, h("h2", {}, dev.label || st.name || dev.entity), h("div", { class: "muted" }, st.state ?? "?", st.brightness !== undefined ? ` · ${st.brightness} %` : "", st.temperature !== undefined ? ` · ${st.temperature}°` : "", st.unit ? ` ${st.unit}` : ""),
-      h("div", { class: "row" }, buttons.map(([a, l]) => h("button", { onclick: () => act(dev, a) }, l))));
+      (st.extras ?? []).map((x) => h("div", { class: "small" }, h("span", { class: "muted" }, `${x.name}: `), `${x.state}${x.unit ? ` ${x.unit}` : ""}`)),
+      slider, h("div", { class: "row" }, buttons.map(([a, l]) => h("button", { onclick: () => act(dev, a) }, l))), ask);
   }
   const room = f.rooms.find((r) => r.id === selRoom);
   if (!room) return null;
@@ -229,6 +245,7 @@ function render() {
         cfg.canEdit ? h("button", { onclick: async () => { editing = !editing; tool = null; draft = []; if (editing && !haList) haList = await api("GET", "/v1/m/house-map/ha").catch(() => ({ areas: [], entities: [] })); render(); } }, editing ? t("done") : t("edit")) : null)),
     h("div", { class: "stage" }, h("div", { class: "paper" }, drawMap()), side),
     h("div", { class: "ask" },
+      h("div", { id: "note", class: "small muted" }, noteText()),
       answerText ? h("div", { class: "answer", "aria-live": "polite" }, answerText) : null,
       h("form", { onsubmit: (e) => { e.preventDefault(); ask(text.value); } }, text,
         h("button", { type: "button", class: `mic${recording ? " rec" : ""}`, "aria-label": "Microphone", onclick: (e) => mic(e.currentTarget) }, "🎤"),

@@ -9,8 +9,15 @@ import type { Module, RouteContext } from "../types.ts";
 import { haClient } from "./home-assistant.ts";
 
 let app: App | null = null;
+let metaCache: { at: number; data: { night: boolean; events: string[] } } | null = null;
 
-export interface Device { id: string; entity: string; x: number; y: number; kind: "light" | "switch" | "cover" | "sensor" | "media" | "vacuum" | "climate"; label?: string }
+export interface Device {
+  id: string; entity: string; x: number; y: number; kind: "light" | "switch" | "cover" | "sensor" | "media" | "vacuum" | "climate" | "appliance"; label?: string;
+  /** more entities shown in the device's card (phase, progress, finish time, temperatures…) */
+  extra?: string[];
+  /** ask before an action (e.g. the garage door) */
+  confirm?: boolean;
+}
 export interface Room { id: string; name: string; area?: string; polygon: [number, number][] }
 export interface Floor { id: string; name: string; image?: string | null; width: number; height: number; rooms: Room[]; devices: Device[] }
 export interface House { floors: Floor[] }
@@ -58,8 +65,12 @@ async function states(): Promise<Record<string, Record<string, unknown>>> {
     for (const d of real) {
       const s = by.get(d.entity);
       if (!s) { out[d.id] = { state: "unavailable" }; continue; }
+      const extras = (d.extra ?? []).map((e) => by.get(e)).filter(Boolean).map((x) => ({
+        entity: x!.entity_id, name: x!.attributes.friendly_name ?? x!.entity_id, state: x!.state, ...(x!.attributes.unit_of_measurement ? { unit: x!.attributes.unit_of_measurement } : {}),
+      }));
       out[d.id] = {
-        state: s.state, on: ["on", "open", "playing", "cleaning", "heat"].includes(s.state), name: s.attributes.friendly_name,
+        state: s.state, on: ["on", "open", "playing", "cleaning", "heat", "run", "running"].includes(String(s.state).toLowerCase()), name: s.attributes.friendly_name,
+        ...(extras.length ? { extras } : {}),
         ...(s.attributes.brightness !== undefined ? { brightness: Math.round((s.attributes.brightness / 255) * 100) } : {}),
         ...(s.attributes.unit_of_measurement ? { unit: s.attributes.unit_of_measurement } : {}),
         ...(s.attributes.current_temperature !== undefined ? { temperature: s.attributes.current_temperature } : {}),
@@ -79,7 +90,7 @@ const SERVICES: Record<string, Record<string, [string, string]>> = {
   vacuum: { start: ["vacuum", "start"], stop: ["vacuum", "stop"], home: ["vacuum", "return_to_base"] },
 };
 
-async function act(deviceId: string, action: string) {
+async function act(deviceId: string, action: string, value?: number) {
   const d = allDevices().find((x) => x.id === deviceId);
   if (!d) throw new Error("that device isn't on the map");
   if (d.entity.startsWith("demo:")) {
@@ -89,6 +100,10 @@ async function act(deviceId: string, action: string) {
   }
   if (!haOn()) throw new Error("Home Assistant isn't enabled");
   const domain = d.entity.split(".")[0];
+  if (action === "brightness" && domain === "light") {
+    await ha().call("light", "turn_on", { entity_id: d.entity, brightness_pct: Math.max(1, Math.min(100, Math.round(Number(value) || 50))) });
+    return { ok: true };
+  }
   const svc = SERVICES[domain]?.[action];
   if (!svc) throw new Error(`can't ${action} a ${domain}`);
   await ha().call(svc[0], svc[1], { entity_id: d.entity });
@@ -134,6 +149,7 @@ const houseMap: Module = {
     skinByHost: { label: "Skin per host: {\"map.example.com\": \"parchment\"}", type: "json", default: {} },
     title: { label: "Title on the map", type: "string", default: "" },
     channel: { label: "Channel for questions asked on the map", type: "string", default: "map" },
+    calendarScript: { label: "HA script that returns calendar events for the footer (optional)", type: "string", default: "" },
   },
   init(a) {
     app = a;
@@ -158,10 +174,32 @@ const houseMap: Module = {
     },
     { method: "GET", path: "/state", auth: "channel", handle: async () => json(await states()) },
     {
+      // night or day (sun.sun) and a calendar line (today, tomorrow) for the map's footer
+      method: "GET", path: "/meta", auth: "channel",
+      async handle(_req, ctx) {
+        if (metaCache && Date.now() - metaCache.at < 300_000) return json(metaCache.data);
+        let night = false, events: string[] = [];
+        if (haOn()) {
+          const sun = await ha().state("sun.sun").catch(() => null);
+          night = sun?.state === "below_horizon";
+          const script = ctx.config.calendarScript as string | undefined;
+          if (script) {
+            const r: any = await ha().callWithResponse("script", script.replace(/^script\./, ""), { start_in_days: 0, days: 2 }).catch(() => null);
+            const list: any[] = r?.events ?? r?.udalosti ?? (Array.isArray(r) ? r : []);
+            events = list.slice(0, 8).map((e) => `${e.start ? String(e.start).slice(11, 16).replace(/^$/, "") : ""} ${e.summary ?? e.nazev ?? e.title ?? ""}`.trim()).filter(Boolean);
+          }
+        } else {
+          const h = new Date().getHours(); night = h < 7 || h >= 18;
+        }
+        metaCache = { at: Date.now(), data: { night, events } };
+        return json(metaCache.data);
+      },
+    },
+    {
       method: "POST", path: "/action", auth: "channel",
       async handle(req) {
         const b = await readBody(req);
-        try { return json(await act(String(b?.device ?? ""), String(b?.action ?? "toggle"))); }
+        try { return json(await act(String(b?.device ?? ""), String(b?.action ?? "toggle"), typeof b?.value === "number" ? b.value : undefined)); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
       },
     },
