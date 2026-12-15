@@ -20,12 +20,25 @@ export interface CustomTool {
   type: "http" | "ha" | "command";
   http?: { url: string; method?: string; headers?: Record<string, string>; body?: string; bodyType?: "json" | "form"; result?: string };
   ha?: { service: string; data?: Record<string, unknown> };
-  command?: { argv: string[]; cwd?: string; timeoutMs?: number };
+  command?: { argv: string[]; cwd?: string; timeoutMs?: number; env?: Record<string, string>; envFile?: string };
 }
 
-export interface McpServer { id: string; url?: string; headers?: Record<string, string>; command?: string[]; env?: Record<string, string>; kinds?: Record<string, ToolKind>; defaultKind?: ToolKind; only?: string[] }
+export interface McpServer { id: string; url?: string; headers?: Record<string, string>; command?: string[]; env?: Record<string, string>; envFile?: string; kinds?: Record<string, ToolKind>; defaultKind?: ToolKind; only?: string[] }
 
 const cfg = () => app!.registry.config(app!.registry.get("custom-tools")!);
+
+/** KEY=VALUE lines (comments and blanks skipped), e.g. a service's env file */
+async function envFrom(file?: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (file) {
+    const path = file.replace(/^~(?=\/)/, process.env.HOME ?? "~");
+    for (const line of (await Bun.file(path).text()).split("\n")) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (m) out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+    }
+  }
+  return { ...out, ...extra };
+}
 const secrets = () => (cfg().secrets as Record<string, string> | undefined) ?? {};
 
 /** Fills templates inside any JSON value */
@@ -63,7 +76,8 @@ async function runCustom(t: CustomTool, args: Record<string, unknown>, ctx: { us
   }
   if (t.type === "command" && t.command) {
     const argv = t.command.argv.map((a) => render(a, vars, "text"));
-    const proc = Bun.spawn(argv, { cwd: t.command.cwd || undefined, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const env = { ...process.env, ...(await envFrom(t.command.envFile, t.command.env)) };
+    const proc = Bun.spawn(argv, { cwd: t.command.cwd || undefined, env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
     const timer = setTimeout(() => proc.kill(), t.command.timeoutMs ?? 60_000);
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     clearTimeout(timer);
@@ -106,7 +120,7 @@ async function connectHttp(s: McpServer): Promise<McpConn> {
 }
 
 async function connectStdio(s: McpServer): Promise<McpConn> {
-  const proc = Bun.spawn(s.command!, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, ...(s.env ?? {}) } });
+  const proc = Bun.spawn(s.command!, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, ...(await envFrom(s.envFile, s.env)) } });
   const pending = new Map<number, (v: any) => void>();
   let id = 0, buf = "";
   (async () => {

@@ -36,3 +36,20 @@ describe("reminders", () => {
     expect(Date.parse(left[0].at)).toBeGreaterThan(Date.now() + 6 * 86400_000);
   });
 });
+
+describe("MCP servers", () => {
+  test("a stdio server's tools become tools, with env from a file", async () => {
+    const dir = (await import("node:fs")).mkdtempSync("/tmp/td-mcp-");
+    await Bun.write(`${dir}/env`, "# test\nFAKE_GREETING=ahoj\n");
+    app.settings.set("modules.custom-tools", { mcpServers: [{ id: "fake", command: ["bun", new URL("./fixtures/fake-mcp.ts", import.meta.url).pathname], envFile: `${dir}/env`, kinds: { shout: "read" } }] });
+    const { refreshMcp } = await import("../src/modules/custom-tools.ts");
+    const h = (await import("../src/server.ts")).makeHandler(app);
+    const key = (await import("../src/auth.ts")).createKey(app.db, "a", "admin");
+    const st = await (await h(new Request("http://x/v1/m/custom-tools/mcp/refresh", { method: "POST", headers: { authorization: `Bearer ${key}` } }))).json() as any;
+    expect(st.fake).toBe("1 tools");
+    const t = app.registry.tool("fake_shout")!;
+    expect(t.tool.kind).toBe("read");
+    expect(await app.registry.runTool("fake_shout", { t: "hej" }, ctx)).toBe("HEJ ahoj");
+    void refreshMcp;
+  });
+});
