@@ -1,6 +1,6 @@
 /* "plain" skin: the same map in Ten druhý's own look (cool paper, ink, the Echo ring colours). */
 [data-skin="plain"] {
-  --ink: #16241e;
+  --ink: #18231e;
   --ink-soft: #4d5f57;
   --ink-faint: rgba(22, 36, 30, .30);
   --paper: #f3f6f4;
@@ -25,3 +25,25 @@
 [data-skin="plain"] .sparkles, [data-skin="plain"] .glow { display: none; }
 [data-skin="plain"] .lamp.on .lamp-icon { fill: var(--gold); }
 [data-skin="plain"] .room-label, [data-skin="plain"] text { letter-spacing: 0; }
+
+/* Ten druhý's own look: the admin's paper, ink and type; no halo around labels */
+[data-skin="plain"] { --paper: #f4f6f3; --paper-dark: #dfe6e1; --accent: #0e6b5e; }
+[data-skin="plain"] body { background: #e9eee9; }
+[data-skin="plain"] .parchment { background: var(--paper); box-shadow: none; border: 1px solid #d8dfda; }
+[data-skin="plain"] .room-label { paint-order: normal; stroke: none; font-weight: 700; }
+[data-skin="plain"] .status { text-shadow: none; color: #4e5d56; }
+[data-skin="plain"] h1 { font-family: var(--gothic); font-weight: 800; letter-spacing: -0.01em; display: inline-flex; align-items: center; gap: 10px; }
+[data-skin="plain"] h1::before { content: ""; width: 20px; height: 20px; border-radius: 50%; transform: none; margin: 0;
+  background: conic-gradient(#24914d 0 20%, #c23a2e 0 40%, #2f6fd6 0 60%, #b7791f 0 80%, #8b3fd1 0);
+  -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6.5px); mask: radial-gradient(circle, transparent 5.5px, #000 6.5px); }
+[data-skin="plain"] .toggle[aria-pressed="true"]::after { background: var(--accent); }
+[data-skin="plain"] input[type=range] { accent-color: var(--accent); }
+[data-skin="plain"] .ask-fab { font-family: var(--serif); font-size: 16px; font-weight: 700; background: var(--accent); color: #fff; }
+[data-skin="plain"] .ask-panel { box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+[data-skin="plain"] .ask-panel header { font-family: var(--gothic); font-size: 19px; }
+[data-skin="plain"] .ask-panel header .ask-room { font-family: var(--serif); font-size: 15px; }
+[data-skin="plain"] .ask-log { font-size: 15px; }
+[data-skin="plain"] .ask-log .me { background: #e2f0ec; }
+[data-skin="plain"] .ask-log .bot { border: 1px solid #d8dfda; background: #fff; }
+[data-skin="plain"] .ask-form input, [data-skin="plain"] .ask-form button { font-size: 15px; border-width: 1px; border-radius: 8px; }
+[data-skin="plain"] .ask-form .ask-send { background: var(--accent); border-color: var(--accent); }

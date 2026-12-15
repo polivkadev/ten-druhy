@@ -299,6 +299,17 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
     }
     return json({ answer: answer ?? "", agent: res.agent });
   }
+  // speech-to-text for the assistant's microphone (Gemini, run twice, kept only when both agree)
+  if (path === "api/stt") {
+    const g = app!.registry.get("gemini");
+    if (!g || !app!.settings.enabledModules().includes("gemini")) return json({ error: "no speech-to-text" }, 404);
+    if (req.method !== "POST") return json({ available: true });
+    const { transcribe } = await import("./providers.ts");
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength > 4 * 1024 * 1024) return json({ error: "too long" }, 413);
+    try { return json(await transcribe(buf, (req.headers.get("content-type") ?? "audio/wav").split(";")[0], app!.registry.config(g))); }
+    catch (e) { return json({ error: (e as Error).message }, 502); }
+  }
   if (path === "healthz") return json({ ok: true, ha: haReady });
   if (path === "" || path === "index.html") {
     const html = (await Bun.file(new URL("../../web/map/index.html", import.meta.url)).text())

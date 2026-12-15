@@ -128,8 +128,8 @@ function buildFloors() {
         for (let yy = y + 30; yy < y + h - 10; yy += 28) sketch(g, "line", [x + 14, yy, x + w - 14, yy], { stroke: PLAIN ? "#9aaaa2" : "#7a5a3a", strokeWidth: 2.2, roughness: 1.2 });
       }
       const [lx, ly] = r.label;
-      const rot = r.vertical ? `rotate(-90 ${lx} ${ly})` : `rotate(${((lx * 7 + ly) % 5) - 2} ${lx} ${ly})`;
-      const label = el("text", { x: lx, y: ly, class: "room-label" + (r.short || w < 240 ? " small" : ""), transform: rot }, g);
+      const rot = r.vertical ? `rotate(-90 ${lx} ${ly})` : PLAIN ? "" : `rotate(${((lx * 7 + ly) % 5) - 2} ${lx} ${ly})`;
+      const label = el("text", { x: lx, y: ly, class: "room-label" + (r.short || w < 240 ? " small" : ""), transform: rot, "data-fit": String((r.vertical ? h : w) - 28) }, g);
       label.textContent = w < 240 && r.short ? r.short : r.name;
       g.addEventListener("click", () => openSheet(f, r));
       rooms[r.id] = g;
@@ -814,3 +814,85 @@ fetch(BASE + "/api/me").then((r) => r.json()).then((m) => { me = m; }).catch(() 
 connect();
 // draw the map in ink on load
 document.querySelectorAll(".floor svg").forEach((s) => s.classList.add("reveal"));
+
+
+// ---------- room names that fit their rooms ----------
+function fitLabels() {
+  for (const t of document.querySelectorAll("text.room-label[data-fit]")) {
+    t.style.fontSize = "";
+    const max = Number(t.dataset.fit), len = t.getComputedTextLength();
+    if (len > max && len > 0) t.style.fontSize = `${Math.max(11, parseFloat(getComputedStyle(t).fontSize) * (max / len))}px`;
+  }
+}
+new MutationObserver(() => requestAnimationFrame(fitLabels)).observe(document.getElementById("floors"), { childList: true, subtree: false });
+document.fonts?.ready.then(fitLabels);
+
+// ---------- the assistant: ask by text or voice, with the open room as context ----------
+(() => {
+  const btn = document.createElement("button");
+  btn.className = "ask-fab"; btn.type = "button"; btn.setAttribute("aria-label", "Zeptat se Toho druhého");
+  btn.innerHTML = '<span class="ask-ring" aria-hidden="true"></span><span>Zeptat se</span>';
+  const panel = document.createElement("section");
+  panel.className = "ask-panel parchment"; panel.hidden = true; panel.setAttribute("aria-label", "Ten druhý");
+  panel.innerHTML = `<header><b>Ten druhý</b><span class="ask-room"></span><button type="button" class="close" aria-label="Zavřít">×</button></header>
+    <div class="ask-log" aria-live="polite"><p class="ask-hint">Zeptej se na cokoli v domě: „zhasni v obýváku“, „kdy dopere pračka?“, „co mám zítra?“</p></div>
+    <form class="ask-form"><input type="text" name="q" placeholder="Napiš, nebo podrž mikrofon…" autocomplete="off" aria-label="Otázka">
+      <button type="button" class="ask-mic" aria-label="Mluvit">🎤</button><button type="submit" class="ask-send">Poslat</button></form>
+    <label class="ask-speak"><input type="checkbox"> číst odpovědi nahlas</label>`;
+  document.body.append(btn, panel);
+  const log = panel.querySelector(".ask-log"), form = panel.querySelector("form"), input = form.querySelector("input"), mic = panel.querySelector(".ask-mic");
+  const speak = panel.querySelector(".ask-speak input");
+  try { speak.checked = localStorage.getItem("td-speak") === "1"; } catch {}
+  speak.onchange = () => { try { localStorage.setItem("td-speak", speak.checked ? "1" : "0"); } catch {} };
+  const openRoom = () => document.querySelector("#sheet:not([hidden]) h2, #sheet:not([hidden]) h3")?.textContent?.trim() || "";
+  const add = (who, text) => { log.querySelector(".ask-hint")?.remove(); const p = document.createElement("p"); p.className = `msg ${who}`; p.textContent = text; log.append(p); log.scrollTop = log.scrollHeight; return p; };
+  const open = () => { panel.hidden = false; btn.hidden = true; const r = openRoom(); panel.querySelector(".ask-room").textContent = r ? `· ${r}` : ""; input.focus(); };
+  btn.onclick = open;
+  panel.querySelector(".close").onclick = () => { panel.hidden = true; btn.hidden = false; };
+  async function ask(text) {
+    if (!text.trim()) return;
+    add("me", text); const wait = add("bot", "…");
+    try {
+      const r = await fetch(BASE + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, room: openRoom() || undefined }) });
+      const j = await r.json();
+      wait.textContent = j.answer || j.error || "?";
+      if (speak.checked && j.answer && "speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(j.answer); u.lang = "cs-CZ"; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+    } catch { wait.textContent = "Nepovedlo se spojit."; }
+  }
+  form.onsubmit = (e) => { e.preventDefault(); const t = input.value; input.value = ""; ask(t); };
+  async function toWav16k(blob) {
+    const ctx = new AudioContext(); const dec = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+    const off = new OfflineAudioContext(1, Math.ceil(dec.duration * 16000), 16000); const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0);
+    const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf), w = (o, x) => [...x].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 0x7fff, true));
+    return new Blob([buf], { type: "audio/wav" });
+  }
+  // microphone: the server's speech-to-text when it has one, otherwise the browser's own recognition
+  let rec = null;
+  mic.onclick = async () => {
+    if (rec) { rec.stop(); return; }
+    const server = await fetch(BASE + "/api/stt").then((r) => r.ok).catch(() => false);
+    if (server && window.MediaRecorder) {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
+      if (!stream) return;
+      const chunks = []; rec = new MediaRecorder(stream);
+      rec.ondataavailable = (e) => chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop()); mic.classList.remove("rec"); const type = rec.mimeType; rec = null;
+        const wav = await toWav16k(new Blob(chunks, { type })).catch(() => null);
+        if (!wav) { add("bot", "Nahrávka se nepovedla."); return; }
+        const r = await fetch(BASE + "/api/stt", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav }).then((r) => r.json()).catch(() => ({}));
+        if (r.text) ask(r.text); else add("bot", "Nerozuměl jsem.");
+      };
+      rec.start(); mic.classList.add("rec"); setTimeout(() => rec?.state === "recording" && rec.stop(), 8000);
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { add("bot", "Mikrofon tady nejde, napiš to."); return; }
+    const r = new SR(); r.lang = "cs-CZ"; mic.classList.add("rec");
+    r.onresult = (e) => ask(e.results[0][0].transcript); r.onend = () => mic.classList.remove("rec"); r.start();
+  };
+})();
