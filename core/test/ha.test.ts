@@ -135,3 +135,30 @@ describe("notification triggers", () => {
     expect(app.settings.get("notifications.active", [] as any[]).length).toBe(0);
   });
 });
+
+describe("vacuum rooms by voice", () => {
+  test("names as said map to the rooms of the loaded floor", async () => {
+    const { resolveRooms } = await import("../src/modules/house-map.ts");
+    const house: any = { W: 10, H: 10, ROBOT: { vacuum: "vacuum.r", cleanable: { dole: ["living_room", "chodba_dole", "koupelna_pro_hosty"], nahore: ["office", "pokojicek", "bedroom", "koupelna", "chodba_nahore"] } },
+      FLOORS: [
+        { id: "dole", name: "Přízemí", rooms: [
+          { id: "obyvak", name: "Obývák s kuchyní", robot: "Obývák", areas: ["living_room", "kitchen"] },
+          { id: "chodba_dole", name: "Chodba", robot: "Chodba", areas: ["chodba_dole"] },
+          { id: "wc", name: "Koupelna pro hosty", robot: "Koupelna", areas: ["koupelna_pro_hosty"] },
+          { id: "garaz", name: "Garáž", areas: ["garage"] }] },
+        { id: "nahore", name: "Patro", rooms: [
+          { id: "elenka", name: "Elenka", robot: "Elenka", areas: ["pokojicek"] },
+          { id: "chodba_nahore", name: "Chodba", robot: "Chodba", areas: ["chodba_nahore"] },
+          { id: "koupelna", name: "Koupelna", areas: ["koupelna"] },
+          { id: "loznice", name: "Ložnice", robot: "Hlavní ložnice", areas: ["bedroom"] },
+          { id: "pracovna", name: "Pracovna", areas: ["office"] }] }] };
+    const down = resolveRooms(house, "Přízemí", ["obyvaku", "chodbě", "koupelně"]);
+    expect(down.areas.sort()).toEqual(["chodba_dole", "koupelna_pro_hosty", "living_room"]);
+    const up = resolveRooms(house, "Patro", ["u Elenky", "na chodbě", "v ložnici"]);
+    expect(up.areas.sort()).toEqual(["bedroom", "chodba_nahore", "pokojicek"]);
+    const wrong = resolveRooms(house, "Patro", ["obývák", "pracovna"]);
+    expect(wrong.elsewhere).toEqual([{ word: "obývák", floor: "Přízemí" }]);
+    expect(wrong.areas).toEqual(["office"]);
+    expect(resolveRooms(house, "Přízemí", ["garáž"]).unknown).toEqual(["garáž"]);
+  });
+});

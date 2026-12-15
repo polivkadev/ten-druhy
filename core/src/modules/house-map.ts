@@ -6,7 +6,7 @@
 // Mounted at /map on the main host and at "/" on its own hostnames (skin per host: parchment or plain).
 import type { App } from "../app.ts";
 import { BUILD } from "../build.ts";
-import type { Module } from "../types.ts";
+import type { Module, Tool } from "../types.ts";
 
 let app: App | null = null;
 
@@ -334,6 +334,74 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
   return new Response("Nenalezeno", { status: 404 });
 }
 
+// ---------- the robot vacuum by voice ----------
+// "vysaj v obýváku, chodbě a koupelně": room names as people say them (any case ending, with or without
+// diacritics) are matched to the rooms of the floor whose map the robot has loaded; "chodba" upstairs and
+// downstairs are different rooms, the loaded map decides which one is meant.
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const stems = (s: string) => fold(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !["pro", "the", "pokoj", "room"].includes(w)).map((w) => w.slice(0, Math.min(5, Math.max(3, w.length - 1))));
+export function resolveRooms(house: HouseData, mapName: string, wanted: string[]) {
+  const floors = (house.FLOORS ?? []) as any[];
+  const robot = (house.ROBOT ?? {}) as any;
+  const floor = floors.find((f) => fold(f.name) === fold(mapName) || fold(f.id) === fold(mapName));
+  const cleanableOn = (f: any) => new Set<string>(robot.cleanable?.[f?.id] ?? (f?.rooms ?? []).flatMap((r: any) => r.areas ?? []));
+  const roomsOf = (f: any) => (f?.rooms ?? []).filter((r: any) => (r.areas ?? []).some((a: string) => cleanableOn(f).has(a)));
+  const keys = (r: any) => new Set([r.name, r.robot, r.id, ...(r.areas ?? [])].filter(Boolean).flatMap((x: string) => stems(String(x))));
+  const match = (rooms: any[], word: string) => { const ws = stems(word); return rooms.filter((r) => ws.some((w) => [...keys(r)].some((k) => k.startsWith(w) || w.startsWith(k)))); };
+  const found: any[] = [], elsewhere: { word: string; floor: string }[] = [], unknown: string[] = [];
+  for (const word of wanted.filter((w) => w && w.trim())) {
+    const here = match(roomsOf(floor), word);
+    if (here.length) { for (const r of here) if (!found.includes(r)) found.push(r); continue; }
+    const other = floors.find((f) => f !== floor && match(roomsOf(f), word).length);
+    if (other) elsewhere.push({ word, floor: other.name }); else unknown.push(word);
+  }
+  const cleanable = cleanableOn(floor);
+  const areas = [...new Set(found.flatMap((r) => (r.areas ?? []).filter((a: string) => cleanable.has(a))))];
+  return { floor: floor?.name ?? mapName, rooms: found.map((r) => r.name), areas, elsewhere, unknown, all: [...cleanable] };
+}
+async function stateOf(entity?: string) { if (!entity) return null; try { return (await (await haRest(`/api/states/${entity}`)).json() as any).state as string; } catch { return null; } }
+async function callHa(domain: string, service: string, data: Record<string, unknown>) {
+  return haSend({ type: "call_service", domain, service, service_data: data });
+}
+const vacuumTools = (): Tool[] => {
+  const robot = (data().ROBOT ?? {}) as any;
+  if (!robot.vacuum) return [];
+  return [
+    {
+      name: "vacuum_clean",
+      description: "Send the robot vacuum to clean rooms. Pass the rooms exactly as the person named them, e.g. [\"obývák\", \"chodba\", \"koupelna\"] or [\"u Elenky\", \"ložnice\"]; no rooms = the whole floor it's on. It picks the matching rooms on the floor whose map the robot has loaded and says if a room is on the other floor.",
+      kind: "write" as const,
+      parameters: { type: "object", properties: { rooms: { type: "array", items: { type: "string" }, description: "room names as said" } } },
+      async run(args: Record<string, unknown>) {
+        const map = (await stateOf(robot.map)) ?? "";
+        const wanted = Array.isArray(args.rooms) ? args.rooms.map(String) : [];
+        const r = resolveRooms(data(), map, wanted);
+        if (r.elsewhere.length || r.unknown.length) return { started: false, loadedMap: r.floor, notOnThisFloor: r.elsewhere, notFound: r.unknown, roomsHere: r.rooms,
+          note: "The robot can only clean the floor it's on. Say which rooms couldn't be cleaned and why; start nothing unless the person agrees to clean just the rest." };
+        const areas = wanted.length ? r.areas : r.all;
+        if (!areas.length) return { started: false, error: "no cleanable rooms found", loadedMap: r.floor };
+        if (args.dryRun) return { started: false, dryRun: true, floor: r.floor, rooms: r.rooms, areas };
+        await callHa("vacuum", "clean_area", { entity_id: robot.vacuum, cleaning_area_id: areas });
+        return { started: true, floor: r.floor, rooms: wanted.length ? r.rooms : "whole floor", areas };
+      },
+    },
+    {
+      name: "vacuum_dock",
+      description: "Things the robot vacuum's dock does: wash_mops (washes the mop pads in the dock, e.g. \"umyj mopy\"), stop_washing, or go_home (send the robot back to the dock).",
+      kind: "write" as const,
+      parameters: { type: "object", properties: { action: { type: "string", enum: ["wash_mops", "stop_washing", "go_home"] } }, required: ["action"] },
+      async run(args: Record<string, unknown>) {
+        const a = String(args.action);
+        if (a === "go_home") { await callHa("vacuum", "return_to_base", { entity_id: robot.vacuum }); return { ok: true, action: a }; }
+        const command = a === "wash_mops" ? (robot.washCommand ?? "app_start_wash") : (robot.stopWashCommand ?? "app_stop_wash");
+        if (args.dryRun) return { ok: true, dryRun: true, command };
+        await callHa("vacuum", "send_command", { entity_id: robot.vacuum, command });
+        return { ok: true, action: a, note: a === "wash_mops" ? "the dock is washing the mops now" : "stopped" };
+      },
+    },
+  ];
+};
+
 const houseMap: Module = {
   id: "house-map",
   name: "House map",
@@ -348,6 +416,7 @@ const houseMap: Module = {
     controlGroups: { label: "Proxy groups that may control (Remote-Groups)", type: "json", default: ["family", "admins"] },
     channel: { label: "Channel for questions asked on the map", type: "string", default: "map" },
   },
+  tools: () => (app && haReady ? vacuumTools() : []),
   async init(a) {
     app = a;
     await version();
@@ -369,6 +438,12 @@ const houseMap: Module = {
     },
   },
   routes: [
+    // what "vysaj v …" would clean right now, without starting anything
+    { method: "POST", path: "/vacuum/plan", auth: "admin", async handle(req) {
+      const b = await req.json().catch(() => ({})) as { rooms?: string[] };
+      const robot = (data().ROBOT ?? {}) as any;
+      return Response.json(resolveRooms(data(), (await stateOf(robot.map)) ?? "", b.rooms ?? []));
+    } },
     { method: "GET", path: "/house", auth: "admin", handle: () => json(data()) },
     { method: "PUT", path: "/house", auth: "admin", async handle(req) {
       const b = await req.json().catch(() => null) as HouseData | null;
