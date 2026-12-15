@@ -1,3 +1,4 @@
+import { handleMcp } from "./mcp.ts";
 import { BUILD } from "./build.ts";
 // HTTP API. Channel keys may only send turns (as their channel) and read their own turns;
 // admin keys can do everything. See docs/api.md.
@@ -143,6 +144,12 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     }
     if (!p.startsWith("/v1/")) throw new HttpError(404, "not found");
     const key = auth(req);
+
+    // --- Ten druhý as an MCP server, for setting it up from Claude Code and other agents (admin keys only) ---
+    if (p === "/v1/mcp") {
+      if (key.role !== "admin") throw new HttpError(403, "the MCP server needs an admin key");
+      return handleMcp(req, self, VERSION);
+    }
 
     if (p === "/v1/whoami" && m === "GET") return json({ role: key.role, channel: key.channel, user: key.user_id, name: key.name });
 
@@ -329,7 +336,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     throw new HttpError(404, "not found");
   }
 
-  return async (req: Request): Promise<Response> => {
+  const self = async (req: Request): Promise<Response> => {
     try { return await handle(req); }
     catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
@@ -337,4 +344,5 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       return json({ error: "internal error" }, 500);
     }
   };
+  return self;
 }

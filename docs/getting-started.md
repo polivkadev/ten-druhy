@@ -13,6 +13,10 @@ The first start prints an admin key. Open `http://localhost:8787/admin/`, paste 
 
 With Docker: `docker compose up -d`, then read the key with `docker compose logs`.
 
+## Or let Claude Code do it
+
+Ten druhý is an MCP server too: connect Claude Code and ask it to set things up with you. See [Set it up with Claude Code](claude-code.md).
+
 ## Make it yours
 
 1. **Give it a model.** Modules → Models: turn on Gemini, Anthropic, an OpenAI-compatible server or Claude Code and add its key. Then on **Agents** set the fast agent to that provider and model.

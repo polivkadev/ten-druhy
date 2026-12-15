@@ -338,6 +338,19 @@ async function pageUsers() {
   const kRole = seg([["channel", L("One channel", "Jeden kanál")], ["admin", L("Everything (admin)", "Vše (admin)")]], "channel");
   const kChan = h("input", { placeholder: "voice" }), kUser = h("select", {}, h("option", { value: "" }, L("nobody", "nikdo")), users.map((u) => h("option", { value: u.id }, u.name || u.id)));
   const shown = h("div", {});
+  // connect Claude Code (or another MCP client) to set things up by talking
+  const mcpOut = h("div", {});
+  const mcpUrl = `${location.origin}/v1/mcp`;
+  const mcpBox = h("section", { class: "section" }, h("h2", {}, L("Set it up with Claude Code", "Nastavit přes Claude Code")),
+    h("p", { class: "sub" }, L("Ten druhý is an MCP server too. Connect Claude Code and let it set things up with you: modules, models, rules, tests, traces. It needs an admin key.", "Ten druhý je zároveň MCP server. Připoj Claude Code a nech ho nastavit všechno s tebou: moduly, modely, pravidla, testy, průběhy. Potřebuje admin klíč.")),
+    h("div", { class: "panel" },
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => guard(async () => {
+        const r = await api("POST", "/v1/keys", { name: "Claude Code (MCP)", role: "admin" });
+        const cmd = `claude mcp add --transport http ten-druhy ${mcpUrl} --header "Authorization: Bearer ${r.key}"`;
+        mcpOut.replaceChildren(h("p", { class: "small" }, L("Run this once (the key is shown only now):", "Spusť tohle jednou (klíč se ukáže jen teď):")),
+          h("div", { class: "copyrow" }, h("code", {}, cmd), h("button", { class: "small", onclick: () => { navigator.clipboard?.writeText(cmd); toast(L("Copied", "Zkopírováno")); } }, L("Copy", "Kopírovat"))));
+      }) }, L("Create a key", "Vytvořit klíč")), h("a", { href: "#docs/claude-code.md", class: "small" }, L("How it works", "Jak to funguje"))),
+      mcpOut));
   return [pageHead(L("People and keys", "Lidé a klíče"), L("The people Ten druhý knows, and the keys services use to talk to it. People who sign in through the login page don't need keys.", "Lidé, které Ten druhý zná, a klíče, kterými s ním mluví služby. Lidé přihlášení přes přihlašovací stránku klíče nepotřebují.")),
     h("section", { class: "section" }, h("h2", {}, L("People", "Lidé")),
       h("p", { class: "sub" }, L("Knowing who asks lets agents use their name, calendar and language. A WhatsApp number or a key can be linked to a person.", "Když agent ví, kdo se ptá, může použít jeho jméno, kalendář a jazyk. K člověku jde přiřadit WhatsApp číslo nebo klíč.")),
@@ -351,7 +364,8 @@ async function pageUsers() {
       h("form", { class: "panel form", onsubmit: (e) => { e.preventDefault(); guard(async () => {
         const r = await api("POST", "/v1/keys", { name: kName.value.trim() || "key", role: kRole._value(), channel: kChan.value.trim() || undefined, user: kUser.value || undefined });
         shown.replaceChildren(h("div", { class: "notice info" }, L("New key, copy it now: ", "Nový klíč, zkopíruj si ho teď: "), h("code", {}, r.key)));
-      }); } }, h("div", { class: "grid2" }, field(L("What it's for", "Na co je"), kName), field(L("Can do", "Smí"), kRole)), h("div", { class: "grid2" }, field(L("Channel", "Kanál"), kChan), field(L("On behalf of", "Za koho"), kUser)), h("div", { class: "row" }, h("button", { class: "primary" }, L("Create key", "Vytvořit klíč"))), shown))];
+      }); } }, h("div", { class: "grid2" }, field(L("What it's for", "Na co je"), kName), field(L("Can do", "Smí"), kRole)), h("div", { class: "grid2" }, field(L("Channel", "Kanál"), kChan), field(L("On behalf of", "Za koho"), kUser)), h("div", { class: "row" }, h("button", { class: "primary" }, L("Create key", "Vytvořit klíč"))), shown)),
+    mcpBox];
 }
 
 // ---------- Interface ----------

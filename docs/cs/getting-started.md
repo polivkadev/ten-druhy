@@ -13,6 +13,10 @@ První start vypíše admin klíč. Otevři `http://localhost:8787/admin/`, vlo�
 
 S Dockerem: `docker compose up -d`, klíč pak najdeš v `docker compose logs`.
 
+## Nebo to nech na Claude Code
+
+Ten druhý je zároveň MCP server: připoj Claude Code a nech ho nastavit všechno s tebou. Viz [Nastavení přes Claude Code](claude-code.md).
+
 ## Jak si ho přizpůsobit
 
 1. **Dej mu model.** Moduly → Modely: zapni Gemini, Anthropic, server kompatibilní s OpenAI nebo Claude Code a vlož klíč. Pak v **Agenti** nastav rychlému agentovi tohoto poskytovatele a model.
