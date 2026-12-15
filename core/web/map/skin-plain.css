@@ -101,3 +101,19 @@
   .people { font-size: 15px; }
   .ask-fab { max-width: calc(50vw - 24px); }
 }
+
+/* sheets (room details, calendar) in the app's type scale */
+[data-skin="plain"] .sheet h3 { font-size: 22px; font-weight: 800; }
+[data-skin="plain"] .sheet .sub { font-style: normal; font-size: 15px; }
+[data-skin="plain"] .sheet h4 { font-family: var(--gothic); font-size: 15px; font-weight: 700; color: var(--ink-soft); border-bottom: 0; margin: 16px 0 2px; }
+[data-skin="plain"] .row { min-height: 40px; font-size: 16px; }
+[data-skin="plain"] .row .name { font-weight: 600; }
+[data-skin="plain"] .row .val { font-family: var(--serif); font-size: 15px; color: var(--ink-soft); }
+[data-skin="plain"] .facts .row .val { font-size: 15px; }
+/* while a sheet is open, the two buttons step aside */
+body:has(#sheet:not([hidden])) .cal-fab, body:has(#sheet:not([hidden])) .ask-fab { display: none; }
+/* the chat panel never wider than the screen */
+.ask-panel { box-sizing: border-box; grid-template-columns: minmax(0, 1fr); }
+.ask-form { min-width: 0; }
+.ask-form .ask-send { flex: none; }
+@media (max-width: 420px) { .ask-form button { padding: 6px 10px; } }

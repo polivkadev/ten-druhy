@@ -92,18 +92,25 @@ export async function pageHouse(render) {
       svg.setAttribute("viewBox", `-4 -4 ${W + 8} ${H + 8}`);
       svg.innerHTML = `<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="var(--rule-strong)" stroke-dasharray="4 4"/>` +
         (f.rooms ?? []).map((r) => { const [x, y, w, hh] = r.rect ?? [0, 0, 0, 0];
-          return `<g><rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"><title>${esc(r.name ?? r.id)}${r.areas ? ` · ${esc(r.areas.join(", "))}` : ""}</title></rect>` +
-            `<text x="${x + w / 2}" y="${y + hh / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(9, Math.min(16, w / 8))}" fill="var(--ink-2)">${esc(r.name ?? r.id)}</text>` +
-            (r.lights ?? []).map((l) => `<circle cx="${l.x}" cy="${l.y}" r="5" fill="var(--wait)"><title>${esc(l.id)}</title></circle>`).join("") + `</g>`; }).join("");
+          return `<g class="planroom" data-room="${esc(r.id)}" style="cursor:pointer"><rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="var(--panel)" stroke="var(--ink)" stroke-width="${Math.max(2, W / 300)}"><title>${esc(r.name ?? r.id)}${r.areas ? ` · ${esc(r.areas.join(", "))}` : ""}</title></rect>` +
+            `<text x="${x + w / 2}" y="${y + hh / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.min(W / 22, Math.max(W / 40, w / 7))}" font-weight="600" fill="var(--ink-2)">${esc(r.name ?? r.id)}</text>` +
+            (r.lights ?? []).map((l) => `<circle cx="${l.x}" cy="${l.y}" r="${Math.max(5, W / 90)}" fill="var(--wait)"><title>${esc(l.id)}</title></circle>`).join("") + `</g>`; }).join("");
       return h("figure", {}, h("figcaption", {}, f.name ?? f.id), svg);
     }));
   };
   const ed = codeEditor(house, { rows: 30, onchange: drawPreview });
+  // click a room in the drawing: the editor jumps to its data
+  preview.addEventListener("click", (e) => {
+    const id = e.target.closest(".planroom")?.dataset.room; if (!id) return;
+    const ta = ed.querySelector("textarea"); const at = ta.value.indexOf(`"id": "${id}"`); if (at < 0) return;
+    ta.focus(); ta.setSelectionRange(at, at + `"id": "${id}"`.length);
+    ta.scrollTop = Math.max(0, ta.value.slice(0, at).split("\n").length - 3) * 20;
+  });
   drawPreview(house);
   const floors = house.FLOORS ?? [];
   const count = (fn) => floors.reduce((a, f) => a + (f.rooms ?? []).reduce((b, r) => b + fn(r), 0), 0);
   return [head,
-    h("p", { class: "hint" }, `${floors.length} ${L("floors", "podlaží")} · ${count(() => 1)} ${L("rooms", "místností")} · ${count((r) => r.lights?.length ?? 0)} ${L("lamps", "světel")}. `,
+    h("p", { class: "hint" }, L("Click a room in the drawing to find it in the data. ", "Klikni na místnost v nákresu a v datech se ukáže, kde je. "), `${floors.length} ${L("floors", "podlaží")} · ${count(() => 1)} ${L("rooms", "místností")} · ${count((r) => r.lights?.length ?? 0)} ${L("lamps", "světel")}. `,
       L("New lamps and blinds in a mapped Home Assistant area appear on the map by themselves; set their spot here.", "Nová světla a žaluzie v oblasti, která je na mapě, se na mapě objeví samy; tady jim nastavíš místo.")),
     h("div", { class: "plan" }, h("div", { class: "plan-ed" }, ed,
         h("div", { class: "row" }, h("button", { class: "primary", onclick: () => guard(async () => { await api("PUT", "/v1/m/house-map/house", ed._value()); render(); }, L("Plan saved. The map updates in a few seconds.", "Plán uložen. Mapa se změní za pár sekund.")) }, L("Save the plan", "Uložit plán")))),
