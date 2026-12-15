@@ -364,8 +364,10 @@ function moduleRow(m, s, enabled) {
 /** One setting as a proper control: text, secret, number, switch, list, key–value or JSON */
 function settingField(m, k, spec, value) {
   const id = `mod-${m.id}-${k}`;
-  const hint = [spec.help, spec.env && m.envSet?.[k] && (value === undefined || value === "") ? `Set by the environment variable ${spec.env}.` : spec.env ? `Or set the environment variable ${spec.env}.` : null].filter(Boolean).join(" ");
-  const label = (control, wide) => h("label", { for: id, style: wide ? "grid-column: 1 / -1" : null }, `${spec.label}${spec.required ? " (required)" : ""}`, control, hint ? h("span", { class: "hint" }, hint) : null);
+  const fromEnv = spec.env && m.envSet?.[k] && (value === undefined || value === "");
+  const hint = [spec.help, !fromEnv && spec.env ? `${tr("Or set the environment variable", LANG)} ${spec.env}.` : null].filter(Boolean).join(" ");
+  const label = (control, wide) => h("label", { for: id, style: wide ? "grid-column: 1 / -1" : null }, h("span", {}, spec.label, spec.required && !fromEnv ? h("span", { class: "req" }, " *") : null), control, hint ? h("span", { class: "hint" }, hint) : null);
+  if (fromEnv && spec.type !== "json" && spec.type !== "boolean") return label(h("input", { id, type: spec.secret ? "password" : "text", autocomplete: "off", placeholder: `${tr("Set on the server in", LANG)} ${spec.env}` }));
   const v = value ?? spec.default;
   if (spec.type === "boolean") return h("label", { class: "inline" }, h("span", { class: "switch" }, h("input", { id, type: "checkbox", checked: v === true }), h("span", {})), spec.label);
   if (spec.type === "number") return label(h("input", { id, type: "number", value: v ?? "" }));
