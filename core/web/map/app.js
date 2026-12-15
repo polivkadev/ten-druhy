@@ -5,7 +5,7 @@ const BASE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const PLAIN = document.documentElement.dataset.skin === "plain";
 
 // hand-drawn ink: rough.js turns every line into a wobbly pen stroke. Seeded per shape, so it looks the same on every render.
-const INK = "#3b2414";
+const INK = document.documentElement.dataset.skin === "plain" ? "#24352d" : "#3b2414";
 let rc = null, seedN = 1;
 function sketch(parent, kind, args, opts = {}) {
   // the plain skin draws clean straight lines; the parchment skin keeps the hand-drawn ink
@@ -125,7 +125,7 @@ function buildFloors() {
       el("rect", { x: x + 6, y: y + 6, width: w - 12, height: h - 12, class: "room-shape" }, g);
       sketch(g, "rectangle", [x + 6, y + 6, w - 12, h - 12], { strokeWidth: 3.2, roughness: 2.4 });
       if (r.stairs) {
-        for (let yy = y + 30; yy < y + h - 10; yy += 28) sketch(g, "line", [x + 14, yy, x + w - 14, yy], { stroke: "#7a5a3a", strokeWidth: 2.2, roughness: 1.2 });
+        for (let yy = y + 30; yy < y + h - 10; yy += 28) sketch(g, "line", [x + 14, yy, x + w - 14, yy], { stroke: PLAIN ? "#9aaaa2" : "#7a5a3a", strokeWidth: 2.2, roughness: 1.2 });
       }
       const [lx, ly] = r.label;
       const rot = r.vertical ? `rotate(-90 ${lx} ${ly})` : `rotate(${((lx * 7 + ly) % 5) - 2} ${lx} ${ly})`;
@@ -138,7 +138,7 @@ function buildFloors() {
     // outer walls: a heavy wobbly stroke drawn twice, like a quill going over it again
     sketch(ink, "rectangle", [-8, -8, W + 16, H + 16], { strokeWidth: 9, roughness: 1.3, bowing: 2, disableMultiStroke: true });
     sketch(ink, "rectangle", [-8, -8, W + 16, H + 16], { strokeWidth: 3, roughness: 2.2, bowing: 3 });
-    sketch(ink, "rectangle", [4, 4, W - 8, H - 8], { strokeWidth: 1.6, roughness: 1.8, stroke: "#6b4a2e" });
+    sketch(ink, "rectangle", [4, 4, W - 8, H - 8], { strokeWidth: 1.6, roughness: 1.8, stroke: PLAIN ? "#5d6f66" : "#6b4a2e" });
     // what lies beyond the walls
     const out = el("g", { class: "beyond" }, svg);
     el("text", { x: W / 2, y: -42 }, out).textContent = "~ zahrada ~";
