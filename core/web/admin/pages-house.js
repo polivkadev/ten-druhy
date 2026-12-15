@@ -93,7 +93,7 @@ export async function pageHouse(render) {
       svg.innerHTML = `<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="var(--rule-strong)" stroke-dasharray="4 4"/>` +
         (f.rooms ?? []).map((r) => { const [x, y, w, hh] = r.rect ?? [0, 0, 0, 0];
           return `<g class="planroom" data-room="${esc(r.id)}" style="cursor:pointer"><rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="var(--panel)" stroke="var(--ink)" stroke-width="${Math.max(2, W / 300)}"><title>${esc(r.name ?? r.id)}${r.areas ? ` · ${esc(r.areas.join(", "))}` : ""}</title></rect>` +
-            `<text x="${x + w / 2}" y="${y + hh / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.min(W / 22, Math.max(W / 40, w / 7))}" font-weight="600" fill="var(--ink-2)">${esc(r.name ?? r.id)}</text>` +
+            `<text x="${r.label?.[0] ?? x + w / 2}" y="${r.label?.[1] ?? y + hh / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.min(W / 22, Math.max(W / 70, (w * 1.6) / Math.max(6, String(r.name ?? r.id).length)))}" font-weight="600" fill="var(--ink-2)">${esc(r.name ?? r.id)}</text>` +
             (r.lights ?? []).map((l) => `<circle cx="${l.x}" cy="${l.y}" r="${Math.max(5, W / 90)}" fill="var(--wait)"><title>${esc(l.id)}</title></circle>`).join("") + `</g>`; }).join("");
       return h("figure", {}, h("figcaption", {}, f.name ?? f.id), svg);
     }));
