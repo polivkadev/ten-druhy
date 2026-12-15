@@ -80,8 +80,9 @@ function chatBubble() {
       try {
         const r = await api("POST", "/v1/turn", { channel: "chat", session: "admin-chat", text: t, wait: 60000 });
         chat.log.pop();
-        chat.log.push({ text: r.answer ?? r.error ?? `(${r.status})`, agent: r.agent, ms: r.ms, turn: r.turnId });
-        if (r.followUp) { keepChat(); draw(); const t2 = await waitTurn(r.followUp); chat.log.push({ text: t2.answer ?? `(${t2.status})`, agent: t2.agent, turn: r.followUp }); }
+        S.agentNames ??= Object.fromEntries(((await api("GET", "/v1/settings").catch(() => ({}))).agents ?? []).map((a) => [a.id, a.name || a.id]));
+        chat.log.push({ text: r.answer ?? r.error ?? `(${r.status})`, agent: S.agentNames[r.agent] ?? r.agent, ms: r.ms, turn: r.turnId });
+        if (r.followUp) { keepChat(); draw(); const t2 = await waitTurn(r.followUp); chat.log.push({ text: t2.answer ?? `(${t2.status})`, agent: S.agentNames?.[t2.agent] ?? t2.agent, turn: r.followUp }); }
       } catch (err) { chat.log.pop(); chat.log.push({ text: err.message }); }
       keepChat(); draw();
       wrap.querySelector("input")?.focus();
