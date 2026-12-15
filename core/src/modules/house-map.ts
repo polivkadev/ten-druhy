@@ -317,9 +317,12 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
   }
   if (path === "healthz") return json({ ok: true, ha: haReady });
   if (path === "" || path === "index.html") {
+    // in the app's own look the map is the app's front page, so it carries the app's name
+    const title = skinFor(req, config) === "plain" ? "Ten druhý" : String(config.title || "Mapa domu");
     const html = (await Bun.file(new URL("../../web/map/index.html", import.meta.url)).text())
       .replace("<html", `<html data-skin="${skinFor(req, config).replace(/[^\w-]/g, "")}"`)
-      .replace(/<title>[^<]*<\/title>/, `<title>${String(config.title || "Mapa domu").replace(/[<&]/g, "")}</title>`)
+      .replace(/<title>[^<]*<\/title>/, `<title>${title.replace(/[<&]/g, "")}</title>`)
+      .replace(/<h1>[^<]*<\/h1>/, `<h1>${title.replace(/[<&]/g, "")}</h1>`)
       .replace(/(href|src)="((?:app\.js|style\.css|skin-plain\.css))"/g, `$1="$2?v=${BUILD}"`);
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }

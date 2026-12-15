@@ -194,6 +194,7 @@ function buildFloors() {
 }
 
 function showFloor(id) {
+  requestAnimationFrame(() => requestAnimationFrame(unclutter));
   sessionStorage.setItem("floor", id);
   document.querySelectorAll(".floor").forEach((n) => n.classList.toggle("active", n.dataset.floor === id));
   document.querySelectorAll("#tabs button").forEach((b, i) => b.setAttribute("aria-selected", String(FLOORS[i].id === id)));
@@ -448,6 +449,18 @@ function layoutFloors() {
   const floors = [...document.querySelectorAll("#floors .floor svg")];
   floors.forEach((svg, i) => svg.setAttribute("preserveAspectRatio",
     WIDE.matches || matchMedia("(min-width: 821px)").matches ? (floors.length === 2 ? (i === 0 ? "xMaxYMid meet" : "xMinYMid meet") : "xMidYMid meet") : "xMidYMid meet"));
+  // each floor's heading spans exactly its drawing, so it sits centred above it
+  requestAnimationFrame(() => {
+    for (const f of document.querySelectorAll("#floors .floor")) {
+      const svg = f.querySelector("svg"), h2 = f.querySelector("h2");
+      if (!svg || !h2) continue;
+      const vb = svg.viewBox.baseVal, r = svg.getBoundingClientRect();
+      if (!r.width || !vb?.height) continue;
+      h2.style.width = `${Math.min(r.width, r.height * (vb.width / vb.height))}px`;
+      h2.style.textAlign = "center";
+    }
+    unclutter();
+  });
   document.dispatchEvent(new Event("td-layout"));
 }
 addEventListener("resize", layoutFloors);
@@ -859,7 +872,36 @@ function fitLabels() {
     const max = Number(t.dataset.fit), len = t.getComputedTextLength();
     if (len > max && len > 0) t.style.fontSize = `${Math.max(11, parseFloat(getComputedStyle(t).fontSize) * (max / len))}px`;
   }
+  unclutter();
 }
+/** Room names step away from lamps and from each other: try small shifts along the label until nothing overlaps */
+function unclutter() {
+  const hit = (a, b, pad = 2) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+  for (const svg of document.querySelectorAll("#floors svg")) {
+    if (!svg.getBoundingClientRect().width) continue; // hidden floor (phones): done when shown
+    const k = svg.getScreenCTM()?.a || 1;
+    const lamps = [...svg.querySelectorAll(".lamp-icon")].map((c) => c.getBoundingClientRect());
+    const placed = [];
+    for (const t of svg.querySelectorAll("text.room-label")) {
+      if (t.dataset.rot === undefined) t.dataset.rot = t.getAttribute("transform") ?? "";
+      t.setAttribute("transform", t.dataset.rot);
+      const vertical = /rotate\(-90/.test(t.dataset.rot);
+      const base = t.getBoundingClientRect();
+      const clear = (r) => !lamps.some((l) => hit(r, l)) && !placed.some((p) => hit(r, p));
+      let best = 0;
+      if (!clear(base)) {
+        for (const d of [14, -14, 24, -24, 34, -34, 46, -46, 60, -60]) {
+          const px = d * k;
+          const r = vertical ? { left: base.left + px, right: base.right + px, top: base.top, bottom: base.bottom } : { left: base.left, right: base.right, top: base.top + px, bottom: base.bottom + px };
+          if (clear(r)) { best = d; break; }
+        }
+      }
+      if (best) t.setAttribute("transform", `${vertical ? `translate(${best} 0)` : `translate(0 ${best})`} ${t.dataset.rot}`.trim());
+      placed.push(t.getBoundingClientRect());
+    }
+  }
+}
+addEventListener("resize", () => requestAnimationFrame(unclutter));
 new MutationObserver(() => requestAnimationFrame(fitLabels)).observe(document.getElementById("floors"), { childList: true, subtree: false });
 document.fonts?.ready.then(fitLabels);
 
