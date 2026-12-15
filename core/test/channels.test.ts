@@ -99,3 +99,19 @@ describe("whatsapp", () => {
     expect(got[0]).toMatchObject({ channel: "whatsapp", status: "done", context: { jid: "420777123456@s.whatsapp.net" } });
   });
 });
+
+describe("whatsapp media and /new", () => {
+  test("photos are saved for the agents, /new clears the conversation", async () => {
+    const sent: any[] = [];
+    const sock = { sendMessage: async (jid: string, c: { text: string }) => { sent.push(c.text); } };
+    const dir = (await import("node:fs")).mkdtempSync("/tmp/td-wa-");
+    const config = { allowed: { "420777": null }, mediaDir: dir };
+    await handleIncoming(app, sock, config, { key: { remoteJid: "420777@s.whatsapp.net", id: "ABC123" }, message: { imageMessage: { caption: "what time is it", mimetype: "image/jpeg" } } }, async () => new Uint8Array([1, 2, 3]));
+    const files = (await import("node:fs")).readdirSync(dir);
+    expect(files.length).toBe(1);
+    expect(sent[0]).toStartWith("It's");
+    await handleIncoming(app, sock, config, { key: { remoteJid: "420777@s.whatsapp.net" }, message: { conversation: "/new" } });
+    expect(sent.at(-1)).toBe("🧹 New conversation.");
+    expect((app.engine.getSession("whatsapp:420777") as any).messages.length).toBe(0);
+  });
+});
