@@ -103,7 +103,7 @@ async function pageTry() {
       draw();
     });
   };
-  return [h("div", { class: "head" }, h("h1", {}, "Try it"), h("span", { class: "sub" }, "Talk to the assistant as a channel would. Each answer links to its trace.")),
+  return [pageHead("Try it", "Talk to the assistant as a channel would. Each answer links to its trace."),
     h("div", { class: "card" }, out, h("form", { onsubmit: send, class: "grid3" }, field("Message", text), field("Channel", channel), field("User id", user)), h("div", { class: "row" }, h("button", { class: "primary", onclick: send }, "Send")))];
 }
 async function waitTurn(id) {
@@ -115,7 +115,7 @@ async function waitTurn(id) {
 async function pageTraces(id) {
   if (id) return traceDetail(id);
   const rows = await api("GET", "/v1/turns?limit=100");
-  return [h("div", { class: "head" }, h("h1", {}, "Traces"), h("span", { class: "sub" }, "Every request: which rule fired, which agent answered, how long it took.")),
+  return [pageHead("Traces", "Every request: which rule fired, which agent answered, how long it took."),
     h("div", { class: "card tbl" }, h("table", {},
       h("thead", {}, h("tr", {}, ["When", "Channel", "User", "Request", "Answer", "Agent", "Rule", "ms", ""].map((x) => h("th", {}, x)))),
       h("tbody", {}, rows.map((t) => h("tr", { class: "click", onclick: () => { location.hash = `traces/${t.id}`; } },
@@ -153,8 +153,7 @@ async function pageAgents() {
     await api("PUT", "/v1/settings/agents", { value: next });
   }, "Agents saved");
   const add = () => { agents.push({ id: `agent${agents.length + 1}`, name: "New agent", provider: providers[0] ?? "demo", model: "", tools: ["*"], mode: "sync", memory: "session", maxSteps: 4, timeoutMs: 20000 }); render(); };
-  return [h("div", { class: "head" }, h("h1", {}, "Agents"), h("div", { class: "row" }, h("button", { onclick: add }, "Add agent"), h("button", { class: "primary", onclick: save }, "Save"))),
-    h("p", { class: "sub" }, "Each agent is a model with its own instructions, tools and time budget. Rules decide which one answers; a fast agent can hand over to another."),
+  return [pageHead("Agents", "Each agent is a model with its own instructions, tools and time budget. Rules decide which one answers; a fast agent can hand over to another.", { actions: [h("button", { onclick: add }, "Add agent"), h("button", { class: "primary", onclick: save }, "Save")] }),
     h("div", { class: "list" }, forms.map((f) => f.el))];
 }
 function agentForm(a, i, providers, personas, toolNames, agents) {
@@ -210,8 +209,7 @@ async function pageRules() {
     tOut.replaceChildren(h("p", {}, "→ ", h("b", {}, r.agent), r.rule ? ` (rule “${r.rule.name || r.rule.id}”)` : " (default agent)"),
       h("div", { class: "small muted" }, r.checked.map((c) => h("div", {}, `${c.matched ? "✓" : "✗"} ${c.rule}: ${c.why}`))));
   }); };
-  return [h("div", { class: "head" }, h("h1", {}, "Routing rules"), h("div", { class: "row" }, h("button", { onclick: add }, "Add rule"), h("button", { class: "primary", onclick: save }, "Save"))),
-    h("p", { class: "sub" }, "Checked from the top; the first rule that matches picks the agent. All conditions of a rule must hold; empty ones are ignored. Unsaved changes are tested only after saving."),
+  return [pageHead("Routing rules", "Checked from the top; the first rule that matches picks the agent. All conditions of a rule must hold; empty ones are ignored. Unsaved changes are tested only after saving.", { actions: [h("button", { onclick: add }, "Add rule"), h("button", { class: "primary", onclick: save }, "Save")] }),
     h("div", { class: "card" }, h("h2", {}, "Which rule fires?"), h("form", { onsubmit: test, class: "grid3" }, field("Message", tText), field("Channel", tChan), field("User", tUser), field("Hour (0–23)", tHour), h("div", { class: "row" }, h("button", { class: "primary" }, "Test"))), tOut),
     container,
     h("div", { class: "card" }, field("If nothing matches, use", defSel))];
@@ -265,8 +263,7 @@ async function pagePersonas() {
     await api("PUT", "/v1/settings/personas", { value: next });
     await api("PUT", "/v1/settings/personas.default", { value: document.getElementById("pe-default").value });
   }, "Personas saved");
-  return [h("div", { class: "head" }, h("h1", {}, "Personas"), h("div", { class: "row" }, h("button", { onclick: () => { personas.push({ id: `persona${personas.length + 1}`, name: "New", text: "", styles: { voice: "", chat: "", written: "" } }); render(); } }, "Add persona"), h("button", { class: "primary", onclick: save }, "Save"))),
-    h("p", { class: "sub" }, "The character every agent speaks with. The channel's style block is added (channels map to a style in Modules → channel settings, e.g. voice → short and spoken)."),
+  return [pageHead("Personas", "The character every agent speaks with. The channel's style block is added (channels map to a style in Modules → channel settings, e.g. voice → short and spoken).", { actions: [h("button", { onclick: () => { personas.push({ id: `persona${personas.length + 1}`, name: "New", text: "", styles: { voice: "", chat: "", written: "" } }); render(); } }, "Add persona"), h("button", { class: "primary", onclick: save }, "Save")] }),
     h("div", { class: "card" }, field("Default persona", h("select", { id: "pe-default" }, personas.map((p) => h("option", { value: p.id, selected: p.id === s["personas.default"] }, p.name))))),
     h("div", { class: "list" }, items)];
 }
@@ -274,7 +271,7 @@ async function pagePersonas() {
 // Tools
 async function pageTools() {
   const tools = await api("GET", "/v1/tools");
-  return [h("div", { class: "head" }, h("h1", {}, "Tools"), h("span", { class: "sub" }, "From the enabled modules. read = no side effects · write = changes something · confirm = runs only after a “yes”.")),
+  return [pageHead("Tools", "From the enabled modules. read = no side effects · write = changes something · confirm = runs only after a “yes”."),
     h("div", { class: "card tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["Tool", "Kind", "Module", "What it does"].map((x) => h("th", {}, x)))),
       h("tbody", {}, tools.map((t) => h("tr", {}, h("td", { class: "mono" }, t.name), h("td", {}, h("span", { class: `chip ${t.kind}` }, t.kind)), h("td", {}, t.module), h("td", {}, t.description))))))];
 }
@@ -494,7 +491,7 @@ async function pageNotifications() {
   const cfg = s["modules.notifications"] ?? {};
   const kinds = cfg.kinds ?? n.kinds;
   const act = (kind, action) => guard(async () => { await api("POST", "/v1/notifications", { kind, action, announce: false }); render(); });
-  return [h("div", { class: "head" }, h("h1", {}, "Notifications"), h("span", { class: "sub" }, "Owned by the app, carried out by Home Assistant: ring colour, spoken or pushed, quiet hours.")),
+  return [pageHead("Notifications", "Owned by the app, carried out by Home Assistant: ring colour, spoken or pushed, quiet hours."),
     h("div", { class: "card" }, h("h2", {}, "Active now"),
       n.active.length ? h("div", { class: "list" }, n.active.map((a) => { const k = kinds.find((x) => x.id === a.kind); return h("div", { class: "spread" }, h("span", {}, h("span", { class: "swatch", style: k ? `background:rgb(${k.color.join(",")})` : "" }), " ", h("b", {}, k?.name ?? a.kind), " · ", a.message, h("span", { class: "muted small" }, ` · ${fmt(a.since)}`)), h("button", { class: "small", onclick: () => act(a.kind, "clear") }, "Clear")); })) : h("p", { class: "muted" }, "Nothing waiting."),
       h("div", { class: "row" }, h("button", { class: "small", onclick: () => act("all", "clear") }, "Clear all"), h("button", { class: "small", onclick: () => act("", "remind") }, "Remind chores now"))),
@@ -590,8 +587,7 @@ async function pageCustom() {
   });
   const typeSel = h("select", { id: "ct-type" }, Object.keys(TOOL_EXAMPLES).map((k) => h("option", { value: k }, k)));
   const secretsBox = h("textarea", { id: "ct-secrets", class: "code", rows: 3, placeholder: '{"API_TOKEN": "…"}' });
-  return [h("div", { class: "head" }, h("h1", {}, "Custom tools"), h("button", { class: "primary", onclick: () => saveAll() }, "Save")),
-    h("p", { class: "sub" }, "Tools every agent and channel can use. read = no side effects · write = changes something · confirm = waits for “yes”. Templates: {{args.x}}, {{secret.NAME}}, {{user}}; |json, |url, |xml escape. Commands run without a shell, one argument per list item."),
+  return [pageHead("Custom tools", "Tools every agent and channel can use. read = no side effects · write = changes something · confirm = waits for “yes”. Templates: {{args.x}}, {{secret.NAME}}, {{user}}; |json, |url, |xml escape. Commands run without a shell, one argument per list item.", { actions: [h("button", { class: "primary", onclick: () => saveAll() }, "Save")] }),
     h("div", { class: "card" }, h("div", { class: "row" }, field("New tool of type", typeSel), h("button", { onclick: () => { tools.push(structuredClone(TOOL_EXAMPLES[typeSel.value])); saveAll(); } }, "Add"))),
     h("div", { class: "list" }, items),
     h("div", { class: "card" }, h("h2", {}, "MCP servers"), h("p", { class: "sub" }, "Every tool of these servers becomes a tool here, named <server id>_<tool>. Set kinds per tool (confirm for anything that sends)."),
@@ -606,7 +602,7 @@ async function pageCustom() {
 async function pageReminders() {
   const list = await api("GET", "/v1/m/reminders/list").catch(() => null);
   if (!list) return [h("h1", {}, "Reminders"), h("p", { class: "sub" }, "Turn on the Reminders module (Modules) first.")];
-  return [h("div", { class: "head" }, h("h1", {}, "Reminders"), h("span", { class: "sub" }, "Set by voice, WhatsApp or the map; delivered back where they were set.")),
+  return [pageHead("Reminders", "Set by voice, WhatsApp or the map; delivered back where they were set."),
     h("div", { class: "card tbl" }, list.length ? h("table", {}, h("thead", {}, h("tr", {}, ["When", "What", "Kind", "Repeat", "Channel", "User"].map((x) => h("th", {}, x)))),
       h("tbody", {}, list.map((r) => h("tr", {}, h("td", { class: "small" }, fmt(r.at)), h("td", {}, r.text), h("td", {}, r.kind), h("td", {}, r.repeat), h("td", {}, r.channel), h("td", {}, r.user ?? ""))))) : h("p", { class: "muted" }, "Nothing set."))];
 }
