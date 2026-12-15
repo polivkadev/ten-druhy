@@ -136,7 +136,7 @@ async function mcpServers(s, tools, render) {
     const kind = (name) => sv.kinds?.[name] ?? sv.defaultKind ?? "write";
     const viaUrl = sv.url !== undefined && !sv.command;
     return h("div", { class: "card open" }, h("div", { class: "card-body" },
-      h("div", { class: "spread" }, h("div", { class: "row" }, h("h2", {}, sv.id || L("new server", "nový server")), h("span", { class: `chip ${/connected|ok|\d+ tools/i.test(status[sv.id] ?? "") ? "on" : "setup"}` }, status[sv.id] ?? L("not connected", "nepřipojeno"))),
+      h("div", { class: "spread" }, h("div", { class: "row" }, h("h2", {}, sv.id || L("new server", "nový server")), h("span", { class: `chip ${/connected|ok|\d+ tools/i.test(status[sv.id] ?? "") ? "on" : "setup"}` }, (status[sv.id] ?? L("not connected", "nepřipojeno")).replace(/(\d+) tools?/, L("$1 tools", "$1 nástrojů")))),
         h("button", { class: "ghost danger small", onclick: () => { servers.splice(i, 1); draw(); } }, L("Remove", "Odebrat"))),
       h("div", { class: "grid2" },
         field("Id", h("input", { value: sv.id ?? "", placeholder: "mail", oninput: (e) => { sv.id = e.target.value.trim(); } }), L("Its tools are named id_tool.", "Jeho nástroje se jmenují id_nástroj.")),
