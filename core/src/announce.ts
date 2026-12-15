@@ -55,7 +55,8 @@ export async function announce(app: App, a: { event: string; context?: string; m
     text = cfg.budgetMs ? await Promise.race([job, new Promise<string>((r) => setTimeout(() => r(""), cfg.budgetMs))]) : await job;
     if (text) mode = "remark";
   }
-  if (!text && style?.fallback !== "none") text = modeName === "plain" ? a.event : sentence(a.event);
+  // spoken (audio) channels always get a proper sentence; elsewhere plain is the event as sent
+  if (!text && style?.fallback !== "none") text = modeName === "plain" && !cfg.audio ? a.event : sentence(a.event);
   const result: Record<string, unknown> = { text, mode, turnId };
   if (cfg.audio) {
     const speech = app.registry.get("speech-hlas");
