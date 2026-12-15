@@ -226,3 +226,16 @@ describe("providers", () => {
     expect(res.toolCalls[0]).toEqual({ id: "x", name: "t", args: { q: 1 } });
   });
 });
+
+describe("proxy login", () => {
+  test("Remote-User is trusted only with the proxy secret", async () => {
+    process.env.TD_PROXY_SECRET = "s";
+    const h = makeHandler(app);
+    const get = (headers: Record<string, string>) => h(new Request("http://x/v1/whoami", { headers }));
+    expect((await get({ "remote-user": "pavel", "remote-groups": "admins,family" })).status).toBe(401);
+    expect(await (await get({ "x-td-proxy": "s", "remote-user": "pavel", "remote-groups": "admins,family" })).json()).toMatchObject({ role: "admin" });
+    expect(await (await get({ "x-td-proxy": "s", "remote-user": "niky", "remote-groups": "family" })).json()).toMatchObject({ role: "channel", channel: "map" });
+    expect((await get({ "x-td-proxy": "s", "remote-user": "x", "remote-groups": "guests" })).status).toBe(401);
+    delete process.env.TD_PROXY_SECRET;
+  });
+});

@@ -3,6 +3,7 @@ const $app = document.getElementById("app");
 const NS = "http://www.w3.org/2000/svg";
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let KEY = store.get("td-map-key") || store.get("td-admin-key") || "";
+let proxy = false;
 let cfg = null, state = {}, floorId = null, selRoom = null, selDev = null, editing = false, tool = null, draft = [], images = {};
 const T = {
   en: { ask: "Ask Ten druhý…", send: "Ask", speak: "Read answers aloud", who: "Who's asking", nobody: "someone", room: "Room", devices: "Devices", none: "Nothing on the map here.", edit: "Edit", done: "Done", save: "Save", saved: "Saved", key: "Enter the map's API key (a channel key) or an admin key.", signin: "Open the map", listening: "Listening…", thinking: "Thinking…", nostt: "Voice isn't set up on the server; type instead.", open: "Open", close: "Close", stop: "Stop", toggle: "Toggle", one: "One moment…" },
@@ -28,8 +29,8 @@ function s(tag, attrs = {}, ...kids) {
   return el;
 }
 async function api(method, path, body, raw) {
-  const r = await fetch(path, { method, headers: { authorization: `Bearer ${KEY}`, ...(raw ? { "content-type": raw } : body !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
-  if (r.status === 401) { KEY = ""; render(); throw new Error("key"); }
+  const r = await fetch(path, { method, headers: { ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), ...(raw ? { "content-type": raw } : body !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 401) { KEY = ""; proxy = false; render(); throw new Error("key"); }
   const ct = r.headers.get("content-type") || "";
   const data = ct.includes("json") ? await r.json() : await r.blob();
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
@@ -211,7 +212,7 @@ function pointIn([x, y], poly) { let c = false; for (let i = 0, j = poly.length 
 
 // ---------- page ----------
 function render() {
-  if (!KEY) {
+  if (!KEY && !proxy) {
     const input = h("input", { type: "password", placeholder: "td_…", id: "k" });
     $app.replaceChildren(h("form", { class: "login", onsubmit: (e) => { e.preventDefault(); KEY = input.value.trim(); store.set("td-map-key", KEY); load(); } }, h("p", {}, t("key")), input, h("button", { class: "primary" }, t("signin"))));
     return;
@@ -246,4 +247,8 @@ async function load() {
     setInterval(() => { if (!editing) refresh(); }, 4000);
   } catch (e) { if (e.message !== "key") $app.replaceChildren(h("p", { style: "padding:20px" }, e.message)); }
 }
-render(); if (KEY) load();
+// Signed in through the proxy (Authelia)? Then no key is needed.
+(async () => {
+  if (!KEY) { try { const r = await fetch("/v1/whoami"); if (r.ok) { KEY = ""; proxy = true; } } catch {} }
+  render(); if (KEY || proxy) load();
+})();

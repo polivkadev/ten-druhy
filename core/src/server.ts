@@ -70,10 +70,27 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
   function auth(req: Request): Key {
     const header = req.headers.get("authorization");
     if (opts.adminKey && header === `Bearer ${opts.adminKey}`) return { id: 0, name: "env", role: "admin", channel: null, user_id: null };
+    // Signed in through a reverse proxy (e.g. Authelia via Caddy): trusted only with the proxy's shared secret
+    const proxy = proxyUser(req);
+    if (proxy && !header) return proxy;
     const k = verifyKey(db, header);
     if (!k) throw new HttpError(401, "missing or invalid API key");
     return k;
   }
+  /** TD_PROXY_SECRET + TD_PROXY_ADMIN_GROUPS (default "admins") + TD_PROXY_USER_GROUPS (default "family") */
+  function proxyUser(req: Request): Key | null {
+    const secret = process.env.TD_PROXY_SECRET;
+    if (!secret || req.headers.get("x-td-proxy") !== secret) return null;
+    const user = req.headers.get("remote-user");
+    if (!user) return null;
+    const groups = (req.headers.get("remote-groups") ?? "").split(",").map((g) => g.trim());
+    const list = (v: string | undefined, d: string) => (v ?? d).split(",").map((x) => x.trim()).filter(Boolean);
+    const known = settings.user(user) ? user : null;
+    if (groups.some((g) => list(process.env.TD_PROXY_ADMIN_GROUPS, "admins").includes(g))) return { id: 0, name: `proxy:${user}`, role: "admin", channel: null, user_id: known };
+    if (groups.some((g) => list(process.env.TD_PROXY_USER_GROUPS, "family").includes(g))) return { id: 0, name: `proxy:${user}`, role: "channel", channel: "map", user_id: known };
+    return null;
+  }
+
   const admin = (k: Key) => { if (k.role !== "admin") throw new HttpError(403, "needs an admin key"); };
 
   async function handle(req: Request): Promise<Response> {
@@ -110,6 +127,8 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     }
     if (!p.startsWith("/v1/")) throw new HttpError(404, "not found");
     const key = auth(req);
+
+    if (p === "/v1/whoami" && m === "GET") return json({ role: key.role, channel: key.channel, user: key.user_id, name: key.name });
 
     // --- turns (channels and admins) ---
     if (p === "/v1/turn" && m === "POST") {

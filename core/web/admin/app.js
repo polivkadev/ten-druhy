@@ -17,7 +17,7 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(path, { method, headers: { ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { logout(); throw new Error("Your admin key isn't valid."); }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
@@ -27,7 +27,7 @@ function toast(msg) { const t = h("div", { class: "toast", role: "status" }, msg
 async function guard(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); } catch (e) { toast(e.message); } }
 const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "";
 const list = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
-function logout() { KEY = ""; try { localStorage.removeItem("td-admin-key"); } catch {} render(); }
+function logout() { KEY = ""; proxyOk = false; try { localStorage.removeItem("td-admin-key"); } catch {} render(); }
 function field(label, input) { return h("label", {}, label, input); }
 function jsonInput(id, value) { return h("textarea", { id, class: "code", rows: 4 }, JSON.stringify(value ?? null, null, 2)); }
 function readJson(id) { const v = document.getElementById(id).value.trim(); return v ? JSON.parse(v) : null; }
@@ -403,8 +403,13 @@ function download(obj) {
 
 // ---------- router ----------
 const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, whatsapp: pageWhatsapp, profile: pageProfile };
+let proxyChecked = false, proxyOk = false;
 async function render() {
-  if (!KEY) { $app.replaceChildren(login()); return; }
+  if (!KEY && !proxyChecked) {
+    proxyChecked = true;
+    try { const r = await fetch("/v1/whoami"); proxyOk = r.ok && (await r.json()).role === "admin"; } catch {}
+  }
+  if (!KEY && !proxyOk) { $app.replaceChildren(login()); return; }
   const [page, arg] = (location.hash.slice(1) || "try").split("/");
   const fn = ROUTES[page] ?? pageTry;
   $app.replaceChildren(shell(page, h("p", { class: "muted" }, "Loading…")));
