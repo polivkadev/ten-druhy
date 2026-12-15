@@ -196,14 +196,30 @@ export async function pagePersonas(render) {
     })),
     personas.length > 1 ? h("div", { class: "row end" }, h("button", { class: "ghost danger", onclick: () => { personas.splice(i, 1); draw(); } }, L("Remove", "Odebrat"))) : null))));
   draw();
+  // announcement styles: named instructions for the announcer (e.g. the phone call when the garage opens)
+  const ann = Object.entries(structuredClone(s["announce.styles"] ?? {})).map(([name, st]) => ({ name, ...st }));
+  const annBox = h("div", { class: "cards" });
+  const drawAnn = () => annBox.replaceChildren(...ann.map((a, i) => h("div", { class: "card open" }, h("div", { class: "card-body" },
+    h("div", { class: "grid2" },
+      field(L("Name (the request's mode)", "Název (mode v požadavku)"), h("input", { value: a.name, oninput: (e) => { a.name = e.target.value.trim(); } })),
+      field(L("If the announcer is too slow", "Když hlasatel nestihne"), h("select", { onchange: (e) => { a.fallback = e.target.value; } },
+        h("option", { value: "event", selected: a.fallback !== "none" }, L("say just the event", "říct jen událost")), h("option", { value: "none", selected: a.fallback === "none" }, L("say nothing", "neříct nic"))))),
+    field(L("Instructions", "Instrukce"), h("textarea", { rows: 4, oninput: (e) => { a.text = e.target.value; } }, a.text ?? "")),
+    h("div", { class: "row end" }, h("button", { class: "ghost danger small", onclick: () => { ann.splice(i, 1); drawAnn(); } }, L("Remove", "Odebrat")))))),
+    !ann.length ? h("p", { class: "hint" }, L("No styles: announcements use one or two short sentences.", "Žádné styly: hlášení jsou jedna dvě krátké věty.")) : null);
+  drawAnn();
   const save = () => guard(async () => {
     for (const p of personas) { p.id ||= (p.name || "persona").toLowerCase().replace(/[^\w]+/g, "-"); }
+    await api("PUT", "/v1/settings/announce.styles", { value: Object.fromEntries(ann.filter((a) => a.name).map(({ name, ...st }) => [name, st])) });
     await api("PUT", "/v1/settings/personas", { value: personas });
     if (def) await api("PUT", "/v1/settings/personas.default", { value: def });
     render();
   }, L("Saved", "Uloženo"));
   return [pageHead(L("Personality", "Osobnost"), L("How Ten druhý speaks: its character, and how it adjusts for speaking out loud, chatting or writing.", "Jak Ten druhý mluví: jeho povaha a jak se přizpůsobí, když mluví nahlas, chatuje nebo píše."),
     { actions: [h("button", { onclick: () => { personas.push({ id: `persona${personas.length + 1}`, name: L("New personality", "Nová osobnost"), text: "", styles: {} }); draw(); } }, L("Add another", "Přidat další")), h("button", { class: "primary", onclick: save }, L("Save", "Uložit"))] }),
-    box];
+    box,
+    h("section", { class: "section" }, h("h2", {}, L("Announcement styles", "Styly hlášení")),
+      h("p", { class: "sub" }, L("How the announcer speaks about an event (POST /v1/announce with a mode): e.g. the phone call when the garage opens. A channel can pick its default style, add audio and house facts (Channels).", "Jak hlasatel mluví o události (POST /v1/announce s mode): třeba telefonát, když se otvírá garáž. Kanál si může zvolit výchozí styl, přidat zvuk a fakta z domu (Kanály).")),
+      annBox, h("div", {}, h("button", { class: "small", onclick: () => { ann.push({ name: "", text: "", fallback: "event" }); drawAnn(); } }, L("Add a style", "Přidat styl"))))];
 }
 void toast; void S;

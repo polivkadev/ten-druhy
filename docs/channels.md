@@ -15,6 +15,9 @@ Every channel calls the same `POST /v1/turn`. A channel key (admin → People an
 
 `POST /v1/announce {"event": "The washer is done", "context": "…", "mode": "remark"}` → `{"text": "…"}`. `plain` returns the event as is (instant); `remark` lets the `announcer` agent say it in character, in one or two sentences. Use it from automations, scripts and phone calls, so every spoken line has the same voice.
 
+- **Styles** (settings `announce.styles`, edited on Personality): named instructions, e.g. `{"garage": {"text": "Say the event first, then one dry remark.", "fallback": "event"}}`. A request with `"mode": "garage"` uses it. `fallback` says what to answer if the announcer is too slow: the event itself, or nothing (`"none"`).
+- **Channel defaults** (settings `channels.<name>.announce`): `audio` (answer also with `audio_url`, `audio_urls`, `expires_in`: short-lived public WAV clips from the Speech module, for Twilio's `<Play>`), `facts` (give the announcer the answers of the Home Assistant info scripts marked `"announce": true`), `budgetMs` (time limit), `style` (the default style). A phone line that announces the garage door is just `{"audio": true, "facts": true, "budgetMs": 5000, "style": "garage"}` on its channel.
+
 ## Custom endpoints
 
 Connect a service without writing code. Each endpoint is `POST /v1/hooks/<id>` (and `GET` for verification handshakes), defined in the admin → **Webhooks**:

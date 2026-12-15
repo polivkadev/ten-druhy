@@ -295,7 +295,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const rules = settings.rules();
       return json([...names].sort().map((name) => {
         const u = used.find((x) => x.channel === name);
-        return { name, style: settings.channel(name).style, requests: u?.n ?? 0, last: u?.last ?? null,
+        return { name, style: settings.channel(name).style, announce: settings.channel(name).announce ?? null, requests: u?.n ?? 0, last: u?.last ?? null,
           endpoints: endpoints.filter((e) => e.channel === name).map((e) => ({ id: e.id, name: e.name ?? e.id })),
           rules: rules.filter((r) => r.match?.channels?.includes(name)).map((r) => ({ id: r.id, name: r.name, agent: r.agent })) };
       }));

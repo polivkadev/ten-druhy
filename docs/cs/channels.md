@@ -18,6 +18,9 @@ Klíč kanálu (aplikace → Lidé a klíče) pevně určí jméno kanálu a př
 
 `POST /v1/announce {"event": "Pračka doprala", "context": "…", "mode": "remark"}` → `{"text": "…"}`. `plain` vrátí událost tak, jak je (hned); `remark` ji nechá agenta `announcer` říct po svém, jednou dvěma větami. Hodí se do automatizací, skriptů a telefonátů, aby všechno mluvené mělo stejný hlas.
 
+- **Styly** (nastavení `announce.styles`, upravují se na stránce Osobnost): pojmenované instrukce, např. `{"garaz": {"text": "Nejdřív řekni událost, pak jednu suchou poznámku.", "fallback": "event"}}`. Požadavek s `"mode": "garaz"` ho použije. `fallback` říká, co odpovědět, když hlasatel nestihne: samotnou událost, nebo nic (`"none"`).
+- **Výchozí nastavení kanálu** (`channels.<název>.announce`): `audio` (odpověď navíc s `audio_url`, `audio_urls`, `expires_in`: krátkodobé veřejné WAV klipy z modulu Řeč, pro `<Play>` v Twiliu), `facts` (hlasatel dostane odpovědi HA info skriptů označených `"announce": true`), `budgetMs` (časový limit), `style` (výchozí styl). Telefonní linka, která hlásí garážová vrata, je jen `{"audio": true, "facts": true, "budgetMs": 5000, "style": "garaz"}` u jejího kanálu.
+
 ## Webhooky (Vlastní endpointy)
 
 Připojí službu bez programování. Každý webhook je `POST /v1/hooks/<id>` (a `GET` pro ověřovací handshake) a nastavuje se v aplikaci v **Kanály → Webhooky**:
