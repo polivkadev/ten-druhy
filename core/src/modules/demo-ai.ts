@@ -77,7 +77,7 @@ export const demoProvider: Provider = {
     }
     if (req.system.includes("The user confirmed")) return { text: lang === "cs" ? "Hotovo." : "Done.", toolCalls: [] };
     if (req.system.includes("You are the announcer")) {
-      const ev = (lastUser?.content ?? "").split("\n")[0].replace(/^.*?: /, "");
+      const ev = ((lastUser?.content ?? "").split("\n").find((l) => l.startsWith("Event: ")) ?? "").slice(7);
       return { text: ev.charAt(0).toUpperCase() + ev.slice(1) + (ev.endsWith(".") ? "" : "."), toolCalls: [] };
     }
     const c = intent(lastUser?.content ?? "", req.tools);
