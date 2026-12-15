@@ -117,3 +117,9 @@ body:has(#sheet:not([hidden])) .cal-fab, body:has(#sheet:not([hidden])) .ask-fab
 .ask-form { min-width: 0; }
 .ask-form .ask-send { flex: none; }
 @media (max-width: 420px) { .ask-form button { padding: 6px 10px; } }
+
+/* the candlelit night of the parchment skin doesn't belong to the app's look: night changes nothing here */
+[data-skin="plain"] body.night { --ink-soft: inherit; }
+[data-skin="plain"] body.night .parchment, [data-skin="plain"] body.night .sheet-card { background: var(--paper); background-color: var(--paper); box-shadow: none; }
+[data-skin="plain"] body.night .room.lit .room-shape { fill: rgba(255, 200, 80, .16); }
+[data-skin="plain"] body.night .glow { mix-blend-mode: normal; }
