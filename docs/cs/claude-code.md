@@ -28,6 +28,7 @@ Za přihlašovací proxy musí být `/v1/*` dostupné bez přihlášení (stroje
 | `tools_list`, `custom_tool_test` | Všechny nástroje agentů; vyzkoušet vlastní nástroj před uložením. |
 | `channels_list`, `notifications_status`, `house_plan_get`, `house_plan_set` | Kanály, upozornění, plán domu. |
 | `users_list`, `user_set`, `channel_key_create` | Lidé a klíče pro jeden kanál (např. hlas z Home Assistantu). |
+| `message_person`, `ask_person`, `get_answer` | Napsat člověku na WhatsApp: zprávu, nebo otázku, jejíž odpověď se vrátí agentovi (odpoví na ni, nebo prostě napíše zpátky). Na chvíle, kdy agent čeká na tvoje rozhodnutí a ty nejsi u počítače. |
 | `profile_export` | Celé nastavení jako JSON, bez tajných hodnot. |
 
 Každý nástroj jde přes stejné API jako aplikace, s klíčem, kterým ses připojil. Tajné hodnoty se vrací skryté jako `"<secret>"`. Při připojení server agentovi řekne, jak na nastavení (nejdřív modely, pak dům, pak pravidla ověřená přes `router_test`) a že se má zeptat před vším, co něco v domě udělá.

@@ -28,6 +28,7 @@ Behind a login proxy, `/v1/*` must be reachable without the login (machines use 
 | `tools_list`, `custom_tool_test` | Every tool the agents can use; try a custom tool before saving it. |
 | `channels_list`, `notifications_status`, `house_plan_get`, `house_plan_set` | Channels, notifications, the house plan. |
 | `users_list`, `user_set`, `channel_key_create` | People, and keys for one channel (e.g. Home Assistant voice). |
+| `message_person`, `ask_person`, `get_answer` | Reach a person on WhatsApp: a message, or a question whose answer comes back to the agent (they reply to it, or just write back). For when the agent is blocked on your decision and you're away. |
 | `profile_export` | The whole setup as JSON, without secrets. |
 
 Every tool goes through the same API as the app, with the key you connected with. Secrets come back hidden as `"<secret>"`. When it connects, the server tells the agent how to approach a setup (models first, then the house, then rules checked with `router_test`) and to ask before anything that acts on the house.

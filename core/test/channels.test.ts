@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createApp, type App } from "../src/app.ts";
 import { makeHandler } from "../src/server.ts";
 import { PRESETS, twilioSignature } from "../src/modules/endpoints.ts";
-import { handleIncoming } from "../src/modules/whatsapp.ts";
+import { handleIncoming, askPerson, questionById } from "../src/modules/whatsapp.ts";
 import { resetDemoHouse } from "../src/modules/demo-house.ts";
 
 let app: App;
@@ -89,6 +89,26 @@ describe("whatsapp", () => {
     expect(sent).toEqual([{ jid: "420777123456@s.whatsapp.net", text: "Done, the office light is on." }]);
     await handleIncoming(app, sock, config, { key: { remoteJid: "9988@lid", remoteJidAlt: "420777123456@s.whatsapp.net" }, message: { conversation: "what time is it" } });
     expect(sent[1].jid).toBe("9988@lid");
+  });
+  test("a question asked from outside: the reply is kept as the answer, not chatted with", async () => {
+    const cfg = { allowed: { "420777123456": "pavel" } };
+    const s2 = { sendMessage: async (jid: string, c: { text: string }) => { sent.push({ jid, text: c.text }); return { key: { id: `M${sent.length}` } }; } };
+    const { id } = await askPerson(app, s2, cfg, "pavel", "Deploy now or tomorrow?");
+    expect(sent[0].jid).toBe("420777123456@s.whatsapp.net");
+    expect(sent[0].text).toContain("Deploy now or tomorrow?");
+    const turnsBefore = (app.engine.listTurns(100) as any[]).length;
+    // a reply quoting the question
+    await handleIncoming(app, s2, cfg, { key: { remoteJid: "420777123456@s.whatsapp.net" }, message: { extendedTextMessage: { text: "tomorrow", contextInfo: { stanzaId: "M1" } } } });
+    expect(questionById(app, id)).toMatchObject({ answer: "tomorrow" });
+    expect(sent.at(-1)!.text).toContain("Předám");
+    expect((app.engine.listTurns(100) as any[]).length).toBe(turnsBefore);
+    // with nothing open, messages go to the assistant again
+    await handleIncoming(app, s2, cfg, msg("420777123456@s.whatsapp.net", "what time is it"));
+    expect((app.engine.listTurns(100) as any[]).length).toBe(turnsBefore + 1);
+    // a second question answered by just writing back
+    const q2 = await askPerson(app, s2, cfg, "420777123456", "Coffee?");
+    await handleIncoming(app, s2, cfg, msg("420777123456@s.whatsapp.net", "yes please"));
+    expect(questionById(app, q2.id)!.answer).toBe("yes please");
   });
   test("late answers come back through the engine's listeners", async () => {
     const got: any[] = [];

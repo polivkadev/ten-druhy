@@ -16,6 +16,45 @@ export type MediaFetch = (msg: any) => Promise<Uint8Array>;
 
 const digits = (jid: string) => jid.split("@")[0].split(":")[0].replace(/\D/g, "");
 
+// ---------- questions from outside (e.g. a Claude Code session) and their answers ----------
+// An agent asks a person something on WhatsApp; the person's reply (a reply to that message, or simply the
+// next message while a question is open) is kept as the answer instead of starting a chat with the assistant.
+export interface Question { id: string; number: string; text: string; from: string; msgId: string | null; created: string; answer?: string; answered?: string }
+const QUESTION_TTL = 24 * 3600e3;
+const questions = (a: App) => a.settings.get("whatsapp.questions", [] as Question[]).filter((q) => Date.now() - Date.parse(q.created) < 7 * 86400e3);
+const saveQuestions = (a: App, qs: Question[]) => a.settings.set("whatsapp.questions", qs.slice(-100));
+/** A user id (or a number) → the WhatsApp number, from the allowed list */
+export function numberFor(config: Record<string, unknown>, to: string): string | null {
+  const allowed = (config.allowed ?? {}) as Record<string, string | null>;
+  const d = to.replace(/\D/g, "");
+  if (d && d in allowed) return d;
+  return Object.entries(allowed).find(([, u]) => u === to)?.[0] ?? null;
+}
+export async function sendTo(a: App, s: WaSocket, config: Record<string, unknown>, to: string, text: string) {
+  const number = numberFor(config, to);
+  if (!number) throw new Error(`${to} isn't in the WhatsApp allowed list`);
+  const sent = await s.sendMessage(`${number}@s.whatsapp.net`, { text }) as { key?: { id?: string } } | undefined;
+  return { number, msgId: sent?.key?.id ?? null };
+}
+export async function askPerson(a: App, s: WaSocket, config: Record<string, unknown>, to: string, text: string, from = "Claude Code") {
+  const id = crypto.randomUUID().slice(0, 8);
+  const body = `❓ ${from}: ${text}\n\n(Odpověz na tuhle zprávu, předám to.)`;
+  const { number, msgId } = await sendTo(a, s, config, to, body);
+  saveQuestions(a, [...questions(a), { id, number, text, from, msgId, created: new Date().toISOString() }]);
+  return { id };
+}
+export const questionById = (a: App, id: string) => questions(a).find((q) => q.id === id) ?? null;
+/** If this message answers an open question, record it and return the question */
+export function takeAnswer(a: App, number: string, text: string, quotedId: string | null): Question | null {
+  const qs = questions(a);
+  const open = qs.filter((q) => q.number === number && !q.answer && Date.now() - Date.parse(q.created) < QUESTION_TTL);
+  const q = (quotedId && open.find((x) => x.msgId === quotedId)) || open.at(-1);
+  if (!q) return null;
+  q.answer = text; q.answered = new Date().toISOString();
+  saveQuestions(a, qs);
+  return q;
+}
+
 /** One incoming message: allowed? → turn → reply. Exported for tests. */
 export async function handleIncoming(a: App, s: WaSocket, config: Record<string, unknown>, msg: { key: { remoteJid?: string | null; remoteJidAlt?: string | null; fromMe?: boolean | null; id?: string | null }; message?: any }, media?: MediaFetch) {
   const jid = msg.key.remoteJid ?? "";
@@ -57,6 +96,9 @@ export async function handleIncoming(a: App, s: WaSocket, config: Record<string,
     text = `${text}\n[${kind} received, saved at ${path}${m.documentMessage?.fileName ? ` (${m.documentMessage.fileName})` : ""}]`.trim();
   }
   if (!text.trim()) return null;
+  // an answer to a question someone (e.g. a Claude Code session) asked: keep it for them, don't start a chat
+  const answered = takeAnswer(a, number, text.trim(), m.extendedTextMessage?.contextInfo?.stanzaId ?? null);
+  if (answered) { await s.sendMessage(jid, { text: `✓ Předám (${answered.from}).` }); return null; }
   const res = await a.engine.turn({ channel: "whatsapp", text: text.trim(), user: allowed[number] ?? null, session: number, context: { jid } });
   if (res.answer) await s.sendMessage(jid, { text: res.answer });
   return res;
@@ -119,6 +161,31 @@ const whatsapp: Module = {
   },
   routes: [
     { method: "GET", path: "/status", auth: "admin", handle: () => Response.json({ status, qr, connected: status === "connected", number: sock?.user?.id ? String(sock.user.id).split(/[:@]/)[0] : null, name: sock?.user?.name ?? null }) },
+    // message a person, or ask them something and collect the answer (used by the MCP tools)
+    { method: "POST", path: "/send", auth: "admin", async handle(req) {
+      const b = await req.json().catch(() => ({})) as { to?: string; text?: string };
+      if (!sock || status !== "connected") return Response.json({ error: "WhatsApp isn't connected" }, { status: 503 });
+      if (!b.to || !b.text?.trim()) return Response.json({ error: "to and text are required" }, { status: 400 });
+      try { await sendTo(app!, sock, app!.registry.config(app!.registry.get("whatsapp")!), b.to, b.text); return Response.json({ sent: true }); }
+      catch (e) { return Response.json({ error: (e as Error).message }, { status: 400 }); }
+    } },
+    { method: "POST", path: "/ask", auth: "admin", async handle(req) {
+      const b = await req.json().catch(() => ({})) as { to?: string; text?: string; from?: string };
+      if (!sock || status !== "connected") return Response.json({ error: "WhatsApp isn't connected" }, { status: 503 });
+      if (!b.to || !b.text?.trim()) return Response.json({ error: "to and text are required" }, { status: 400 });
+      try { return Response.json(await askPerson(app!, sock, app!.registry.config(app!.registry.get("whatsapp")!), b.to, b.text, b.from || "Claude Code")); }
+      catch (e) { return Response.json({ error: (e as Error).message }, { status: 400 }); }
+    } },
+    { method: "GET", path: "/answer/:id", auth: "admin", async handle(req, ctx) {
+      const wait = Math.min(Number(new URL(req.url).searchParams.get("wait")) || 0, 600) * 1000;
+      const end = Date.now() + wait;
+      for (;;) {
+        const q = questionById(app!, ctx.params.id);
+        if (!q) return Response.json({ error: "no such question" }, { status: 404 });
+        if (q.answer || Date.now() >= end) return Response.json({ id: q.id, question: q.text, answered: !!q.answer, answer: q.answer ?? null, at: q.answered ?? null });
+        await Bun.sleep(2000);
+      }
+    } },
   ],
 };
 
