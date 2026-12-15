@@ -347,7 +347,18 @@ export function resolveRooms(house: HouseData, mapName: string, wanted: string[]
   const cleanableOn = (f: any) => new Set<string>(robot.cleanable?.[f?.id] ?? (f?.rooms ?? []).flatMap((r: any) => r.areas ?? []));
   const roomsOf = (f: any) => (f?.rooms ?? []).filter((r: any) => (r.areas ?? []).some((a: string) => cleanableOn(f).has(a)));
   const keys = (r: any) => new Set([r.name, r.robot, r.id, ...(r.areas ?? [])].filter(Boolean).flatMap((x: string) => stems(String(x))));
-  const match = (rooms: any[], word: string) => { const ws = stems(word); return rooms.filter((r) => ws.some((w) => [...keys(r)].some((k) => k.startsWith(w) || w.startsWith(k)))); };
+  // a slip of one letter is fine ("kouplene" → koupelna): speech-to-text and typing both make them
+  const near = (a: string, b: string) => {
+    if (a.startsWith(b) || b.startsWith(a)) return true;
+    const n = Math.min(a.length, b.length); if (n < 4) return false;
+    a = a.slice(0, n); b = b.slice(0, n);
+    let diff = 0; for (let i = 0; i < n; i++) if (a[i] !== b[i]) diff++;
+    if (diff <= 1) return true;
+    for (let i = 0; i < n - 1; i++) if (a[i] !== b[i]) return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2); // swapped letters
+    return false;
+  };
+  const match = (rooms: any[], word: string) => { const ws = stems(word); const exact = rooms.filter((r) => ws.some((w) => [...keys(r)].some((k) => k.startsWith(w) || w.startsWith(k))));
+    return exact.length ? exact : rooms.filter((r) => ws.some((w) => [...keys(r)].some((k) => near(w, k)))); };
   const found: any[] = [], elsewhere: { word: string; floor: string }[] = [], unknown: string[] = [];
   for (const word of wanted.filter((w) => w && w.trim())) {
     const here = match(roomsOf(floor), word);
@@ -387,12 +398,13 @@ const vacuumTools = (): Tool[] => {
     },
     {
       name: "vacuum_dock",
-      description: "Things the robot vacuum's dock does: wash_mops (washes the mop pads in the dock, e.g. \"umyj mopy\"), stop_washing, or go_home (send the robot back to the dock).",
+      description: "Everything else for the robot vacuum: wash_mops (the dock washes the mop pads, e.g. \"umyj mopy\"), stop_washing, pause (stop where it is), go_home (back to the dock).",
       kind: "write" as const,
-      parameters: { type: "object", properties: { action: { type: "string", enum: ["wash_mops", "stop_washing", "go_home"] } }, required: ["action"] },
+      parameters: { type: "object", properties: { action: { type: "string", enum: ["wash_mops", "stop_washing", "pause", "go_home"] } }, required: ["action"] },
       async run(args: Record<string, unknown>) {
         const a = String(args.action);
         if (a === "go_home") { await callHa("vacuum", "return_to_base", { entity_id: robot.vacuum }); return { ok: true, action: a }; }
+        if (a === "pause") { await callHa("vacuum", "pause", { entity_id: robot.vacuum }); return { ok: true, action: a }; }
         const command = a === "wash_mops" ? (robot.washCommand ?? "app_start_wash") : (robot.stopWashCommand ?? "app_stop_wash");
         if (args.dryRun) return { ok: true, dryRun: true, command };
         await callHa("vacuum", "send_command", { entity_id: robot.vacuum, command });

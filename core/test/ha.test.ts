@@ -160,5 +160,7 @@ describe("vacuum rooms by voice", () => {
     expect(wrong.elsewhere).toEqual([{ word: "obývák", floor: "Přízemí" }]);
     expect(wrong.areas).toEqual(["office"]);
     expect(resolveRooms(house, "Přízemí", ["garáž"]).unknown).toEqual(["garáž"]);
+    expect(resolveRooms(house, "Přízemí", ["kouplene"]).areas).toEqual(["koupelna_pro_hosty"]);
+    expect(resolveRooms(house, "Patro", ["kouplene"]).areas).toEqual(["koupelna"]);
   });
 });
