@@ -79,7 +79,7 @@ describe("notifications", () => {
     states["binary_sensor.office"].state = "off";
     await notify("show", "washer");
     expect(calls.at(-1)).toMatchObject({ path: "/api/services/notify/mobile_app_watch", body: { message: "The washer is done.", title: "Home" } });
-    await notify("show", "message", "Message from Niky", false);
+    expect((await notify("show", "message", "Message from Niky") as any).spoken).toBe("ring only");
     await notify("clear", "message");
     expect(calls.at(-1)!.body.rgb_color).toEqual([255, 170, 0]);
     await notify("clear", "all");

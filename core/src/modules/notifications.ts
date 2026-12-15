@@ -8,7 +8,7 @@ import type { App } from "../app.ts";
 import type { Module, Tool } from "../types.ts";
 import { haClient } from "./home-assistant.ts";
 
-export interface Kind { id: string; name: string; color: [number, number, number]; message?: string; chore?: boolean; announce?: boolean }
+export interface Kind { id: string; name: string; color: [number, number, number]; message?: string; chore?: boolean; announce?: boolean; /** push to the phone/watch when nobody's in the room (default true) */ awayPush?: boolean }
 export interface Active { kind: string; message: string; since: string }
 type Action = { at: string; what: string; detail: Record<string, unknown> };
 
@@ -17,7 +17,7 @@ const log: Action[] = [];
 
 const defaults = {
   kinds: [
-    { id: "message", name: "Message", color: [255, 40, 40], announce: true },
+    { id: "message", name: "Message", color: [255, 40, 40], announce: true, awayPush: false },
     { id: "dishwasher", name: "Dishwasher", color: [40, 90, 255], message: "The dishwasher is done.", chore: true, announce: true },
     { id: "washer", name: "Washer", color: [255, 170, 0], message: "The washer is done.", chore: true, announce: true },
   ] as Kind[],
@@ -65,12 +65,13 @@ async function showRing(c: Record<string, unknown>) {
   else await ha("light", "turn_off", { entity_id: ring });
 }
 
-async function say(c: Record<string, unknown>, message: string): Promise<string> {
+async function say(c: Record<string, unknown>, message: string, kind?: Kind): Promise<string> {
   if (!message || quiet(c)) return "quiet";
   if (c.satellite && (await present(c))) {
     await ha("assist_satellite", "announce", { entity_id: c.satellite, message, preannounce: false });
     return "announced";
   }
+  if (kind?.awayPush === false) return "ring only";
   const away = c.away as { notify?: string; title?: string } | undefined;
   if (away?.notify) {
     const [domain, service] = away.notify.split(".");
@@ -86,10 +87,10 @@ export async function notify(action: string, kindId: string, message?: string, a
   if (action === "show") {
     const k = kinds(c).find((x) => x.id === kindId);
     if (!k) throw new Error(`no notification kind "${kindId}"`);
-    const text = message ?? k.message ?? k.name;
+    const text = message?.trim() || k.message || k.name;
     setActive([...list.filter((a) => a.kind !== k.id), { kind: k.id, message: text, since: new Date().toISOString() }]);
     await showRing(c);
-    const spoken = announce && k.announce !== false ? await say(c, text) : "silent";
+    const spoken = announce && k.announce !== false ? await say(c, text, k) : "silent";
     return { active: active(), spoken };
   }
   if (action === "clear") {
@@ -114,7 +115,7 @@ const notifications: Module = {
   name: "Notifications",
   description: "Kinds of notifications with a light colour and a message; shown on a light ring, spoken on a satellite when someone is there, otherwise pushed to a phone. Carried out by Home Assistant (or logged in demo mode).",
   settings: {
-    kinds: { label: "Kinds: [{id, name, color [r,g,b], message, chore, announce}]", type: "json", default: defaults.kinds },
+    kinds: { label: "Kinds: [{id, name, color [r,g,b], message, chore, announce, awayPush}]", type: "json", default: defaults.kinds },
     ring: { label: "Light entity for the colour (e.g. light.echo_ring)", type: "string", default: "" },
     ringBrightness: { label: "Ring brightness %", type: "number", default: 60 },
     satellite: { label: "Voice satellite for announcements (assist_satellite.…)", type: "string", default: "" },
