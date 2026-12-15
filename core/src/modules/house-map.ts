@@ -17,6 +17,8 @@ export interface Device {
   extra?: string[];
   /** ask before an action (e.g. the garage door) */
   confirm?: boolean;
+  /** an HA image entity shown in the card (e.g. the robot vacuum's floor map) */
+  image?: string;
 }
 export interface Room { id: string; name: string; area?: string; polygon: [number, number][] }
 export interface Floor { id: string; name: string; image?: string | null; width: number; height: number; rooms: Room[]; devices: Device[] }
@@ -201,6 +203,18 @@ const houseMap: Module = {
         const b = await readBody(req);
         try { return json(await act(String(b?.device ?? ""), String(b?.action ?? "toggle"), typeof b?.value === "number" ? b.value : undefined)); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
+      },
+    },
+    {
+      // a device's HA image (e.g. a vacuum's map), proxied so the browser needs no HA token
+      method: "GET", path: "/devices/:id/image", auth: "channel",
+      async handle(_req, ctx) {
+        const d = allDevices().find((x) => x.id === ctx.params.id);
+        if (!d?.image || !haOn()) return json({ error: "no image" }, 404);
+        const c = app!.registry.config(app!.registry.get("home-assistant")!);
+        const r = await fetch(`${String(c.url).replace(/\/$/, "")}/api/image_proxy/${encodeURIComponent(d.image)}`, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(10_000) });
+        if (!r.ok) return json({ error: `HA ${r.status}` }, 502);
+        return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") ?? "image/png", "cache-control": "no-store" } });
       },
     },
     {

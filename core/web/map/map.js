@@ -104,6 +104,17 @@ function renderStage() {
   const stage = document.querySelector(".stage");
   if (!stage || !cfg) { render(); return; }
   stage.replaceChildren(h("div", { class: "paper" }, drawMap()), sidePanel() ?? "");
+  loadImages();
+}
+const imgCache = {};
+async function loadImages() {
+  for (const img of document.querySelectorAll("img.devimg")) {
+    const id = img.dataset.dev;
+    if (!imgCache[id] || Date.now() - imgCache[id].at > 30000) {
+      try { imgCache[id] = { at: Date.now(), url: URL.createObjectURL(await api("GET", `/v1/m/house-map/devices/${encodeURIComponent(id)}/image`)) }; } catch { continue; }
+    }
+    img.src = imgCache[id].url;
+  }
 }
 
 // ---------- ask ----------
@@ -215,7 +226,8 @@ function sidePanel() {
       h("input", { type: "range", min: 1, max: 100, value: st.brightness ?? 100, onchange: (e) => act(dev, "brightness", Number(e.target.value)) })) : null;
     return h("div", { class: "card" }, h("h2", {}, dev.label || st.name || dev.entity), h("div", { class: "muted" }, st.state ?? "?", st.brightness !== undefined ? ` · ${st.brightness} %` : "", st.temperature !== undefined ? ` · ${st.temperature}°` : "", st.unit ? ` ${st.unit}` : ""),
       (st.extras ?? []).map((x) => h("div", { class: "small" }, h("span", { class: "muted" }, `${x.name}: `), `${x.state}${x.unit ? ` ${x.unit}` : ""}`)),
-      slider, h("div", { class: "row" }, buttons.map(([a, l]) => h("button", { onclick: () => act(dev, a) }, l))), ask);
+      slider, h("div", { class: "row" }, buttons.map(([a, l]) => h("button", { onclick: () => act(dev, a) }, l))), ask,
+      dev.image ? h("img", { class: "devimg", alt: "", "data-dev": dev.id }) : null);
   }
   const room = f.rooms.find((r) => r.id === selRoom);
   if (!room) return null;
