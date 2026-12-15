@@ -1,6 +1,8 @@
 // Czech for the admin UI. Keys are the English texts; anything missing stays English.
 // The page is translated after each render (text, placeholders, labels), so templates stay simple.
 export const CS = {
+  "Map": "Mapa",
+  "House plan": "Plán domu",
   "Or set the environment variable": "Nebo nastav proměnnou prostředí",
   "Set on the server in": "Nastaveno na serveru v",
   "Everything beyond the core is a module. Switch on what you use; click a module to see what it does and set it up.": "Všechno kromě jádra je modul. Zapni, co používáš; kliknutím na modul uvidíš, co dělá, a nastavíš ho.",

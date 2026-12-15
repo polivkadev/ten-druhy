@@ -40,28 +40,34 @@ function readJson(id) { const v = document.getElementById(id).value.trim(); retu
 // ---------- pages ----------
 // Navigation, grouped by what you're doing
 const NAV = [
-  { group: "", items: [["home", "Overview"], ["try", "Try it"], ["traces", "Activity"]] },
+  { group: "", items: [["map", "Map"], ["home", "Overview"], ["try", "Try it"], ["traces", "Activity"]] },
   { group: "Brain", items: [["agents", "Agents"], ["rules", "Routing rules"], ["personas", "Personas"]] },
   { group: "Abilities", items: [["tools", "Tools"], ["custom", "Custom tools"], ["reminders", "Reminders"]] },
   { group: "Connections", items: [["endpoints", "Endpoints"], ["whatsapp", "WhatsApp"]] },
-  { group: "House", items: [["notifications", "Notifications"], ["house", "House map"]] },
+  { group: "House", items: [["notifications", "Notifications"], ["house", "House plan"]] },
   { group: "People & access", items: [["users", "Users & keys"]] },
   { group: "System", items: [["modules", "Modules"], ["profile", "Profile"], ["docs", "Docs"]] },
 ];
 let attention = 0; // modules that are on but not set up
 
+let mapOn = false;
 function shell(page, content) {
-  return h("div", { class: "layout" },
-    h("nav", { class: "side", "aria-label": "Sections" },
+  const full = page === "map";
+  const layout = h("div", { class: `layout${full ? " drawer" : ""}` });
+  const close = () => layout.classList.remove("menu-open");
+  layout.append(
+    h("button", { type: "button", class: "menu-toggle", "aria-label": "Menu", onclick: () => layout.classList.toggle("menu-open") }, h("span"), h("span"), h("span")),
+    h("div", { class: "menu-shade", onclick: close }),
+    h("nav", { class: "side", "aria-label": "Sections", onclick: (e) => { if (e.target.closest("a")) close(); } },
       h("div", { class: "brand" }, h("span", { class: "ring", "aria-hidden": "true" }), "Ten druhý"),
       NAV.map((g) => h("div", { class: "navgroup" }, g.group ? h("span", {}, g.group) : null,
-        g.items.map(([id, name]) => h("a", { href: `#${id}`, class: page === id ? "on" : "", "aria-current": page === id ? "page" : null },
+        g.items.filter(([id]) => id !== "map" || mapOn).map(([id, name]) => h("a", { href: `#${id}`, class: page === id ? "on" : "", "aria-current": page === id ? "page" : null },
           name, id === "modules" && attention ? h("span", { class: "badge", title: "Modules that need setup" }, attention) : null)))),
       h("div", { class: "foot" },
-        h("a", { href: "/map/" }, "Back to the house map"),
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); setLang(LANG === "cs" ? "en" : "cs"); } }, LANG === "cs" ? "English" : "Čeština"),
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); logout(); } }, "Sign out"))),
-    h("main", {}, content));
+    h("main", { class: full ? "full" : null }, content));
+  return layout;
 }
 
 /** The header of every page: what it is, what it's for, where to read more */
@@ -472,6 +478,11 @@ async function pageHome() {
         h("td", {}, (t.answer ?? "").slice(0, 70)), h("td", {}, h("span", { class: `chip ${t.status}` }, t.status))))))))];
 }
 
+// The house map, inside the app (the map is its own small web app, embedded)
+function pageMap() {
+  return [h("iframe", { class: "housemap", src: "/map/?embed=1", title: "Mapa domu", allow: "microphone" })];
+}
+
 // Docs: the repo's docs/ folder, rendered here
 async function pageDocs(name) {
   const list = await api("GET", "/v1/docs");
@@ -510,7 +521,7 @@ async function pageHouse() {
   if (!house) return [pageHead("House map", "Turn on the House map module (Modules) first.")];
   const floors = house.FLOORS ?? [];
   return [pageHead("House map", "The plan the map draws: floors, rooms (rectangles in plan units, linked to Home Assistant areas), lamps at their positions, blinds, appliances and the robot vacuum. New lamps and blinds in a mapped area appear on the map by themselves; move them to their real spot here.", {
-      actions: [h("a", { href: "/map/", target: "_blank" }, h("button", {}, "Open the map"))] }),
+      actions: [h("a", { href: "#map", class: "button" }, "Open the map")] }),
     h("div", { class: "panel" }, h("div", { class: "figures", style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px" },
       h("div", { class: "figure" }, h("b", {}, floors.length), h("span", {}, "floors")),
       h("div", { class: "figure" }, h("b", {}, floors.reduce((a, f) => a + (f.rooms?.length ?? 0), 0)), h("span", {}, "rooms")),
@@ -765,7 +776,7 @@ async function setLang(l) {
 }
 
 // ---------- router ----------
-const ROUTES = { home: pageHome, docs: pageDocs, house: pageHouse, try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, custom: pageCustom, reminders: pageReminders, whatsapp: pageWhatsapp, profile: pageProfile };
+const ROUTES = { map: pageMap, home: pageHome, docs: pageDocs, house: pageHouse, try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, custom: pageCustom, reminders: pageReminders, whatsapp: pageWhatsapp, profile: pageProfile };
 let proxyChecked = false, proxyOk = false, prefsLoaded = false;
 async function render() {
   if (!proxyChecked) {
@@ -775,14 +786,16 @@ async function render() {
   }
   if (!KEY && !proxyOk) { $app.replaceChildren(login()); return; }
   if (!prefsLoaded) { prefsLoaded = true; try { const p = await api("GET", "/v1/prefs"); if (p.lang) LANG = p.lang; } catch {} document.documentElement.lang = LANG; }
-  const [page, arg] = (location.hash.slice(1) || "home").split("/");
+  const mods = await api("GET", "/v1/modules").catch(() => []);
+  const on = new Set(mods.filter((m) => m.enabled).map((m) => m.id));
+  mapOn = on.has("house-map");
+  const [page, arg] = (location.hash.slice(1) || (mapOn ? "map" : "home")).split("/");
   const fn = ROUTES[page] ?? pageHome;
-  $app.replaceChildren(shell(page, h("p", { class: "muted" }, "Loading…")));
+  if (page !== "map") $app.replaceChildren(shell(page, h("p", { class: "muted" }, "Loading…")));
   try {
-    const mods = await api("GET", "/v1/modules").catch(() => []);
-    const on = new Set(mods.filter((m) => m.enabled).map((m) => m.id));
     attention = mods.filter((m) => on.has(m.id) && m.missing?.length).length;
-    const content = await fn(arg); $app.replaceChildren(shell(page in ROUTES ? page : "home", content));
+    const content = await fn(arg); if (page === "map" && $app.querySelector("iframe.housemap")) { $app.querySelector(".layout")?.classList.remove("menu-open"); return; }
+    $app.replaceChildren(shell(page in ROUTES ? page : "home", content));
   }
   catch (e) { $app.replaceChildren(shell(page, [h("h1", {}, "Something went wrong"), h("p", {}, e.message)])); }
 }

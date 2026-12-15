@@ -120,7 +120,12 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     }
 
     // web apps (admin UI and house map): static files from core/web/<app>/
-    if (p === "/") return Response.redirect(new URL(app.settings.enabledModules().includes("house-map") ? "/map/" : "/admin/", req.url).toString(), 302);
+    if (p === "/") {
+      // admins get the app (which opens on the map); family members just the map
+      const who = proxyUser(req);
+      const to = who?.role === "channel" && app.settings.enabledModules().includes("house-map") ? "/map/" : "/admin/";
+      return Response.redirect(new URL(to, req.url).toString(), 302);
+    }
     const web = p.match(/^\/(admin)(\/.*)?$/);
     if (web && m === "GET") {
       const rest = web[2] ?? "/";

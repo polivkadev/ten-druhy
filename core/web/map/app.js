@@ -929,8 +929,11 @@ document.fonts?.ready.then(fitLabels);
 })();
 
 // ---------- the menu: on the main address the map is Ten druhý's front page; admins get the rest from here ----------
+const EMBED = new URLSearchParams(location.search).has("embed");
+if (EMBED) document.body.classList.add("has-menu");
 fetch(BASE + "/api/me").then((r) => r.json()).then((me) => {
-  if (!me.admin) return;
+  if (!me.admin || EMBED) return;
+  if (BASE) { location.replace("/admin/#map"); return; } // admins see the map inside the app
   const MENU = [["", [["home", "Přehled"], ["try", "Vyzkoušet"], ["traces", "Aktivita"]]],
     ["Mozek", [["agents", "Agenti"], ["rules", "Pravidla"], ["personas", "Persony"]]],
     ["Schopnosti", [["tools", "Nástroje"], ["custom", "Vlastní nástroje"], ["reminders", "Připomínky"]]],
