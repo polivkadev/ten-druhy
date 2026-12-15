@@ -13,6 +13,7 @@ test("admin and map scripts parse", () => {
 });
 
 test("Czech texts load and cover the navigation", async () => {
+  // @ts-ignore: plain JS module of the admin UI
   const { CS } = await import("../web/admin/i18n.js");
   for (const k of ["Overview", "Modules", "Docs", "Agents", "Routing rules"]) expect(CS[k]).toBeTruthy();
 });

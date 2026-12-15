@@ -114,3 +114,24 @@ describe("announce", () => {
     expect((await post({ event: "garage door opening" })).text).toBe("Garage door opening.");
   });
 });
+
+describe("notification triggers", () => {
+  test("show and clear from HA state changes, ignoring restarts and waiting `for`", async () => {
+    const { onStateChange, matches } = await import("../src/modules/notifications.ts");
+    app.settings.set("modules.notifications", { ring: "light.echo_ring", quietHours: [0, 0], kinds: [
+      { id: "susicka", name: "Sušička", color: [170, 0, 255], message: "Sušička dosušila.", chore: true, announce: false,
+        show: [{ entity: "sensor.susicka_stav_prace", to: "finished" }], clear: [{ entity: "binary_sensor.susicka_vykon", to: "off", for: 0.05 }] },
+    ] });
+    expect(matches({ entity: "x", to: "on" }, "x", "unavailable", "on")).toBe(false); // HA restart
+    onStateChange("sensor.susicka_stav_prace", "run", "finished");
+    await Bun.sleep(30);
+    expect(app.settings.get("notifications.active", [] as any[]).map((a: any) => a.kind)).toEqual(["susicka"]);
+    onStateChange("binary_sensor.susicka_vykon", "on", "off");
+    onStateChange("binary_sensor.susicka_vykon", "off", "on"); // back on before `for` ran out: cancelled
+    await Bun.sleep(100);
+    expect(app.settings.get("notifications.active", [] as any[]).length).toBe(1);
+    onStateChange("binary_sensor.susicka_vykon", "on", "off");
+    await Bun.sleep(100);
+    expect(app.settings.get("notifications.active", [] as any[]).length).toBe(0);
+  });
+});

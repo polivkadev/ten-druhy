@@ -484,23 +484,67 @@ async function pageHouse() {
       h("div", { class: "row" }, h("button", { class: "primary", onclick: () => guard(async () => { await api("PUT", "/v1/m/house-map/house", readJson("house-json")); }, "Plan saved. The map updates in a few seconds.") }, "Save plan")))];
 }
 
-// Notifications
+// Notifications: kinds, when each is shown and cleared, where it's said
+const hex = (rgb) => "#" + (rgb ?? [128, 128, 128]).map((v) => Number(v).toString(16).padStart(2, "0")).join("");
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function triggerRows(list, label, help) {
+  const box = h("div", { class: "section" });
+  const draw = () => box.replaceChildren(h("div", { class: "small", style: "font-weight:600;color:var(--ink-2)" }, label, h("span", { class: "muted", style: "font-weight:400" }, ` · ${help}`)),
+    ...list.map((t, i) => h("div", { class: "grid3", style: "grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) 90px auto; align-items:end" },
+      h("label", {}, "Entity", h("input", { value: t.entity ?? "", placeholder: "sensor.susicka_stav_prace", list: "ha-entities", oninput: (e) => { t.entity = e.target.value.trim(); } })),
+      h("label", {}, "From", h("input", { value: [t.from ?? []].flat().join(", "), placeholder: "any", oninput: (e) => { const v = list_(e.target.value); t.from = v.length ? v : undefined; } })),
+      h("label", {}, "To", h("input", { value: [t.to ?? []].flat().join(", "), placeholder: "any", oninput: (e) => { const v = list_(e.target.value); t.to = v.length ? v : undefined; } })),
+      h("label", {}, "For (s)", h("input", { type: "number", min: 0, value: t.for ?? "", oninput: (e) => { t.for = e.target.value ? Number(e.target.value) : undefined; } })),
+      h("button", { type: "button", class: "danger small", onclick: () => { list.splice(i, 1); draw(); } }, "Remove"))),
+    h("div", {}, h("button", { type: "button", class: "small", onclick: () => { list.push({ entity: "" }); draw(); } }, "Add a trigger")));
+  draw();
+  return box;
+}
+const list_ = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
 async function pageNotifications() {
-  const [s, n] = await Promise.all([api("GET", "/v1/settings"), api("GET", "/v1/notifications").catch(() => null)]);
-  if (!n) return [h("h1", {}, "Notifications"), h("p", { class: "sub" }, "Turn on the Notifications module first (Modules).")];
+  const [s, n, mods] = await Promise.all([api("GET", "/v1/settings"), api("GET", "/v1/notifications").catch(() => null), api("GET", "/v1/modules")]);
+  if (!n) return [pageHead("Notifications", "Turn on the Notifications module (Modules) first.")];
   const cfg = s["modules.notifications"] ?? {};
-  const kinds = cfg.kinds ?? n.kinds;
+  const kinds = structuredClone(cfg.kinds ?? n.kinds);
+  const remind = structuredClone(cfg.remindWhen ?? []);
+  const haOn = mods.find((m) => m.id === "home-assistant")?.enabled;
+  const save = () => guard(async () => {
+    for (const k of kinds) if (!k.id || !/^[\w-]+$/.test(k.id)) throw new Error("Each kind needs an id (letters, digits, - or _).");
+    const clean = (ts) => (ts ?? []).filter((t) => t.entity);
+    const next = { ...cfg, kinds: kinds.map((k) => ({ ...k, show: clean(k.show), clear: clean(k.clear) })), remindWhen: clean(remind) };
+    for (const k of Object.keys(next)) if (next[k] === "<secret>") delete next[k];
+    await api("PUT", "/v1/settings/modules.notifications", { value: next });
+    await api("POST", "/v1/m/notifications/reload", {});
+    render();
+  }, "Notifications saved");
   const act = (kind, action) => guard(async () => { await api("POST", "/v1/notifications", { kind, action, announce: false }); render(); });
-  return [pageHead("Notifications", "Owned by the app, carried out by Home Assistant: ring colour, spoken or pushed, quiet hours."),
-    h("div", { class: "card" }, h("h2", {}, "Active now"),
-      n.active.length ? h("div", { class: "list" }, n.active.map((a) => { const k = kinds.find((x) => x.id === a.kind); return h("div", { class: "spread" }, h("span", {}, h("span", { class: "swatch", style: k ? `background:rgb(${k.color.join(",")})` : "" }), " ", h("b", {}, k?.name ?? a.kind), " · ", a.message, h("span", { class: "muted small" }, ` · ${fmt(a.since)}`)), h("button", { class: "small", onclick: () => act(a.kind, "clear") }, "Clear")); })) : h("p", { class: "muted" }, "Nothing waiting."),
-      h("div", { class: "row" }, h("button", { class: "small", onclick: () => act("all", "clear") }, "Clear all"), h("button", { class: "small", onclick: () => act("", "remind") }, "Remind chores now"))),
-    h("div", { class: "card" }, h("h2", {}, "Kinds"),
-      h("div", { class: "tbl" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "Id", "Name", "Message", "Chore", "Speak", ""].map((x) => h("th", {}, x)))),
-        h("tbody", {}, kinds.map((k) => h("tr", {}, h("td", {}, h("span", { class: "swatch", style: `background:rgb(${k.color.join(",")})` })), h("td", { class: "mono" }, k.id), h("td", {}, k.name), h("td", {}, k.message ?? ""), h("td", {}, k.chore ? "yes" : ""), h("td", {}, k.announce === false ? "no" : "yes"),
-          h("td", {}, h("button", { class: "small", onclick: () => act(k.id, "show") }, "Test"))))))),
-      h("p", { class: "small muted" }, "Edit kinds, the ring light, the satellite, presence, the away push and quiet hours in Modules → Notifications.")),
-    h("div", { class: "card" }, h("h2", {}, "What was sent to Home Assistant"), n.log.length ? h("pre", {}, n.log.map((l) => `${fmt(l.at)}  ${l.what}  ${JSON.stringify(l.detail)}`).join("\n")) : h("p", { class: "muted" }, "Nothing yet."))];
+  const kindCard = (k, i) => h("div", { class: "item" },
+    h("div", { class: "spread" }, h("div", { class: "row" }, h("input", { type: "color", value: hex(k.color), "aria-label": "Colour", style: "width:44px;padding:2px", oninput: (e) => { k.color = rgb(e.target.value); } }), h("h2", {}, k.name || k.id)),
+      h("div", { class: "row" }, h("button", { class: "small", onclick: () => act(k.id, "show") }, "Try it"), h("button", { class: "danger small", onclick: () => { kinds.splice(i, 1); render2(); } }, "Remove"))),
+    h("div", { class: "grid3" },
+      h("label", {}, "Id", h("input", { value: k.id, oninput: (e) => { k.id = e.target.value.trim(); } })),
+      h("label", {}, "Name", h("input", { value: k.name ?? "", oninput: (e) => { k.name = e.target.value; } })),
+      h("label", {}, "What it says", h("input", { value: k.message ?? "", placeholder: "Sušička dosušila, prádlo je potřeba vyndat.", oninput: (e) => { k.message = e.target.value; } }))),
+    h("div", { class: "row", style: "gap:20px" },
+      h("label", { class: "inline" }, h("span", { class: "switch" }, h("input", { type: "checkbox", checked: k.announce !== false, onchange: (e) => { k.announce = e.target.checked; } }), h("span", {})), "Say it out loud"),
+      h("label", { class: "inline" }, h("span", { class: "switch" }, h("input", { type: "checkbox", checked: k.awayPush !== false, onchange: (e) => { k.awayPush = e.target.checked; } }), h("span", {})), "Push it when nobody's in the room"),
+      h("label", { class: "inline" }, h("span", { class: "switch" }, h("input", { type: "checkbox", checked: !!k.chore, onchange: (e) => { k.chore = e.target.checked; } }), h("span", {})), "It's a chore (repeated by the reminder)")),
+    triggerRows(k.show ??= [], "Show when", "e.g. sensor.susicka_stav_prace changes to finished"),
+    triggerRows(k.clear ??= [], "Clear when", "e.g. binary_sensor.susicka_vykon changes to off"));
+  const listBox = h("div", { class: "list" });
+  const render2 = () => listBox.replaceChildren(...kinds.map(kindCard));
+  render2();
+  return [pageHead("Notifications", "Each kind is something worth telling you: a colour on the light ring, what's said, and the Home Assistant changes that show and clear it. Ten druhý watches those changes itself; it speaks only when someone's in the room and outside quiet hours, otherwise it pushes to the phone.", {
+      docs: "home-assistant.md", actions: [h("button", { onclick: () => { kinds.push({ id: `kind${kinds.length + 1}`, name: "", color: [0, 110, 255], announce: true, show: [], clear: [] }); render2(); } }, "Add a kind"), h("button", { class: "primary", onclick: save }, "Save")] }),
+    !haOn ? h("div", { class: "notice" }, "Home Assistant isn't on, so triggers can't run and notifications are only recorded. ", h("a", { href: "#modules" }, "Turn it on")) : null,
+    h("section", { class: "section" }, h("h2", {}, "Active now"),
+      n.active.length ? h("div", { class: "panel" }, n.active.map((a) => { const k = kinds.find((x) => x.id === a.kind); return h("div", { class: "spread" }, h("span", {}, h("span", { class: "swatch", style: `background:${hex(k?.color)}` }), " ", h("b", {}, k?.name ?? a.kind), ` · ${a.message} `, h("span", { class: "muted small" }, fmt(a.since))), h("button", { class: "small", onclick: () => act(a.kind, "clear") }, "Clear")); }),
+        h("div", { class: "row" }, h("button", { class: "small", onclick: () => act("all", "clear") }, "Clear all"), h("button", { class: "small", onclick: () => act("", "remind") }, "Say what's waiting"))) : h("p", { class: "muted" }, "Nothing waiting.")),
+    h("section", { class: "section" }, h("h2", {}, "Kinds"), listBox),
+    h("section", { class: "section" }, h("h2", {}, "Reminding what's waiting"), h("p", { class: "sub" }, "Chores still waiting are said again when one of these happens, at most every few minutes (set in Modules → Notifications)."),
+      h("div", { class: "panel" }, triggerRows(remind, "Remind when", "e.g. binary_sensor.pavel_v_pracovne changes to on for 180 s"))),
+    h("section", { class: "section" }, h("h2", {}, "Where it's shown"), h("p", { class: "sub" }, "The light, the speaker, who counts as “in the room” and where pushes go are module settings."), h("a", { href: "#modules" }, "Open Modules → Notifications")),
+    h("section", { class: "section" }, h("h2", {}, "What was sent to Home Assistant"), n.log.length ? h("pre", {}, n.log.slice(0, 12).map((l) => `${fmt(l.at)}  ${l.what}  ${JSON.stringify(l.detail)}`).join("\n")) : h("p", { class: "muted" }, "Nothing yet."))];
 }
 
 // Users & keys

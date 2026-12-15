@@ -45,6 +45,30 @@ export class HaClient {
   }
 }
 
+/** Live state changes from Home Assistant (one WebSocket, reconnects by itself). Returns a function that stops it. */
+export function haStateStream(config: Record<string, unknown>, onChange: (entity: string, oldState: string | null, newState: string | null) => void): () => void {
+  const url = String(config.url ?? ""), token = String(config.token ?? "");
+  if (!url || !token) return () => {};
+  let ws: WebSocket | null = null, stopped = false, backoff = 1000;
+  const connect = () => {
+    if (stopped) return;
+    ws = new WebSocket(url.replace(/^http/, "ws").replace(/\/$/, "") + "/api/websocket");
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(String(ev.data));
+      if (m.type === "auth_required") ws!.send(JSON.stringify({ type: "auth", access_token: token }));
+      else if (m.type === "auth_ok") { backoff = 1000; ws!.send(JSON.stringify({ id: 1, type: "subscribe_events", event_type: "state_changed" })); }
+      else if (m.type === "event" && m.event?.event_type === "state_changed") {
+        const d = m.event.data;
+        onChange(d.entity_id, d.old_state?.state ?? null, d.new_state?.state ?? null);
+      }
+    };
+    ws.onclose = () => { if (!stopped) setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30_000); };
+    ws.onerror = () => {};
+  };
+  connect();
+  return () => { stopped = true; ws?.close(); };
+}
+
 const clients = new Map<string, HaClient>();
 export function haClient(config: Record<string, unknown>): HaClient {
   const url = String(config.url ?? ""), token = String(config.token ?? "");

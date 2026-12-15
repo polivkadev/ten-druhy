@@ -6,9 +6,17 @@
 //   GET  /v1/notifications → {active, kinds, log}
 import type { App } from "../app.ts";
 import type { Module, Tool } from "../types.ts";
-import { haClient } from "./home-assistant.ts";
+import { haClient, haStateStream } from "./home-assistant.ts";
 
-export interface Kind { id: string; name: string; color: [number, number, number]; message?: string; chore?: boolean; announce?: boolean; /** push to the phone/watch when nobody's in the room (default true) */ awayPush?: boolean }
+/** "When this entity changes to …": from/to are states (or lists); `for` = seconds it must stay so.
+ *  Changes from unavailable/unknown never count (HA restarts don't re-announce). */
+export interface Trigger { entity: string; to?: string | string[]; from?: string | string[]; for?: number }
+export interface Kind {
+  id: string; name: string; color: [number, number, number]; message?: string; chore?: boolean; announce?: boolean;
+  /** push to the phone/watch when nobody's in the room (default true) */ awayPush?: boolean;
+  /** show it when any of these happens */ show?: Trigger[];
+  /** clear it when any of these happens */ clear?: Trigger[];
+}
 export interface Active { kind: string; message: string; since: string }
 type Action = { at: string; what: string; detail: Record<string, unknown> };
 
@@ -117,6 +125,52 @@ export async function notify(action: string, kindId: string, message?: string, a
   throw new Error(`unknown action "${action}"`);
 }
 
+// ---------- triggers: the app watches HA states itself ----------
+const asList = (v?: string | string[]) => (v === undefined ? null : Array.isArray(v) ? v : [v]);
+export function matches(t: Trigger, entity: string, oldS: string | null, newS: string | null) {
+  if (t.entity !== entity || newS === null || oldS === newS) return false;
+  if (oldS === null || oldS === "unavailable" || oldS === "unknown") return false;
+  const to = asList(t.to), from = asList(t.from);
+  return (!to || to.includes(newS)) && (!from || from.includes(oldS));
+}
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+let stopStream: (() => void) | null = null;
+export function onStateChange(entity: string, oldS: string | null, newS: string | null) {
+  const c = cfg();
+  const fire = (key: string, t: Trigger, run: () => Promise<unknown>) => {
+    clearTimeout(timers.get(key)); timers.delete(key);
+    if (!t.for) { run().catch((e) => console.error("notification trigger:", e)); return; }
+    timers.set(key, setTimeout(() => { timers.delete(key); run().catch((e) => console.error("notification trigger:", e)); }, t.for * 1000));
+  };
+  // a pending "for" is cancelled when its entity changes again to something else
+  for (const [key] of timers) if (key.endsWith(`|${entity}`)) { const t = findTrigger(key); if (t && !matches({ ...t, from: undefined }, entity, "x", newS)) { clearTimeout(timers.get(key)); timers.delete(key); } }
+  for (const k of kinds(c)) {
+    (k.show ?? []).forEach((t, i) => { if (matches(t, entity, oldS, newS)) fire(`show|${k.id}|${i}|${entity}`, t, () => notify("show", k.id)); });
+    (k.clear ?? []).forEach((t, i) => { if (matches(t, entity, oldS, newS) && active().some((a) => a.kind === k.id)) fire(`clear|${k.id}|${i}|${entity}`, t, () => notify("clear", k.id)); });
+  }
+  ((c.remindWhen as Trigger[] | undefined) ?? []).forEach((t, i) => { if (matches(t, entity, oldS, newS)) fire(`remind|_|${i}|${entity}`, t, () => remindOnce()); });
+}
+function findTrigger(key: string): Trigger | undefined {
+  const [what, kind, i] = key.split("|");
+  if (what === "remind") return ((cfg().remindWhen as Trigger[] | undefined) ?? [])[Number(i)];
+  const k = kinds(cfg()).find((x) => x.id === kind);
+  return (what === "show" ? k?.show : k?.clear)?.[Number(i)];
+}
+let lastRemind = 0;
+async function remindOnce() {
+  const gap = Number(cfg().remindEveryMinutes ?? 30) * 60_000;
+  if (Date.now() - lastRemind < gap) return;
+  lastRemind = Date.now();
+  await notify("remind", "");
+}
+function startTriggers() {
+  stopStream?.(); stopStream = null;
+  const haMod = app!.registry.get("home-assistant");
+  if (!haMod || !app!.settings.enabledModules().includes("home-assistant")) return;
+  const hasTriggers = kinds(cfg()).some((k) => k.show?.length || k.clear?.length) || ((cfg().remindWhen as unknown[]) ?? []).length;
+  if (hasTriggers) stopStream = haStateStream(app!.registry.config(haMod), onStateChange);
+}
+
 const json = (b: unknown, status = 200) => Response.json(b, { status });
 
 const notifications: Module = {
@@ -127,17 +181,22 @@ const notifications: Module = {
   help: "Kinds of notifications (washer done, a message…) with a colour and a message. Showing one lights the ring and says it in the room if someone's there (otherwise pushes it to a phone or watch), outside quiet hours. Home Assistant automations trigger them with the `ten_druhy.notify` service.",
   docs: "home-assistant.md",
   settings: {
-    kinds: { label: "Kinds: [{id, name, color [r,g,b], message, chore, announce, awayPush}]", type: "json", default: defaults.kinds },
+    kinds: { label: "Kinds of notifications", type: "json", default: defaults.kinds, help: "Edit them on the Notifications page: colour, message, where it's said, and when it's shown and cleared." },
     ring: { label: "Light entity for the colour (e.g. light.echo_ring)", type: "string", default: "" },
     ringBrightness: { label: "Ring brightness %", type: "number", default: 60 },
     satellite: { label: "Voice satellite for announcements (assist_satellite.…)", type: "string", default: "" },
     presence: { label: "Someone is in the room: {entity, state}", type: "json", default: null },
     away: { label: "Otherwise push with: {notify: 'notify.mobile_app_…', title}", type: "json", default: null },
     quietHours: { label: "Quiet hours [from, to] (ring only)", type: "json", default: [22, 7] },
+    remindWhen: { label: "Say what's still waiting when… (triggers)", type: "json", default: [], help: "e.g. [{\"entity\": \"binary_sensor.someone_in_office\", \"to\": \"on\", \"for\": 180}]" },
+    remindEveryMinutes: { label: "Remind at most every … minutes", type: "number", default: 30 },
     remindPrefix: { label: "Reminder prefix", type: "string", default: "Still waiting:" },
     mirror: { label: "Mirror the active kinds into this HA input_text (optional)", type: "string", default: "" },
   },
-  init(a) { app = a; },
+  init(a) {
+    app = a;
+    if (a.settings.enabledModules().includes("notifications") && process.env.NODE_ENV !== "test") startTriggers();
+  },
   tools: (): Tool[] => [
     {
       name: "notifications_active", description: "Active house notifications (what's waiting: dishwasher, washer, messages…).", kind: "read",
@@ -150,6 +209,7 @@ const notifications: Module = {
     },
   ],
   routes: [
+    { method: "POST", path: "/reload", auth: "admin", handle: () => { startTriggers(); return json({ ok: true, watching: !!stopStream }); } },
     { method: "GET", path: "//v1/notifications", auth: "channel", handle: (_r, ctx) => json({ active: active(), kinds: kinds(ctx.config), log: log.slice(0, 20) }) },
     {
       method: "POST", path: "//v1/notifications", auth: "channel",
