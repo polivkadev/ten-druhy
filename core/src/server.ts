@@ -95,7 +95,11 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
 
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    const p = url.pathname.replace(/\/+$/, "") || "/";
+    let p = url.pathname.replace(/\/+$/, "") || "/";
+    // The web apps call the API under their own path (/admin/api/…, /map/api/…), so a reverse proxy that
+    // protects /admin and /map with a login (and lets /v1 through for machines) passes the user along.
+    const viaApp = p.match(/^\/(admin|map)\/api(\/.*)$/);
+    if (viaApp) p = `/v1${viaApp[2]}`;
     const m = req.method;
 
     if (p === "/health") return json({ ok: true, version: VERSION, modules: registry.enabled().map((x) => x.id) });
@@ -122,7 +126,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const rest = web[2] ?? "/";
       if (rest.includes("..")) throw new HttpError(404, "not found");
       const file = Bun.file(new URL(`../web/${web[1]}${/\.[a-z0-9]+$/i.test(rest) ? rest : "/index.html"}`, import.meta.url));
-      if (await file.exists()) return new Response(file);
+      if (await file.exists()) return new Response(file, { headers: { "cache-control": "no-cache" } });
       throw new HttpError(404, "not found");
     }
     if (!p.startsWith("/v1/")) throw new HttpError(404, "not found");

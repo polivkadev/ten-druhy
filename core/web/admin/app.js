@@ -17,7 +17,7 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(path.replace(/^\/v1\//, "/admin/api/"), { method, headers: { ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { logout(); throw new Error("Your admin key isn't valid."); }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
@@ -405,9 +405,10 @@ function download(obj) {
 const ROUTES = { try: pageTry, traces: pageTraces, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, modules: pageModules, notifications: pageNotifications, users: pageUsers, endpoints: pageEndpoints, whatsapp: pageWhatsapp, profile: pageProfile };
 let proxyChecked = false, proxyOk = false;
 async function render() {
-  if (!KEY && !proxyChecked) {
+  if (!proxyChecked) {
     proxyChecked = true;
-    try { const r = await fetch("/v1/whoami"); proxyOk = r.ok && (await r.json()).role === "admin"; } catch {}
+    try { const r = await fetch("/admin/api/whoami"); proxyOk = r.ok && (await r.json()).role === "admin"; } catch {}
+    if (proxyOk) { KEY = ""; try { localStorage.removeItem("td-admin-key"); } catch {} }
   }
   if (!KEY && !proxyOk) { $app.replaceChildren(login()); return; }
   const [page, arg] = (location.hash.slice(1) || "try").split("/");

@@ -239,3 +239,14 @@ describe("proxy login", () => {
     delete process.env.TD_PROXY_SECRET;
   });
 });
+
+describe("web app API prefix", () => {
+  test("/admin/api/* is the same API as /v1/*", async () => {
+    process.env.TD_PROXY_SECRET = "s";
+    const h = makeHandler(app);
+    const r = await h(new Request("http://x/admin/api/whoami", { headers: { "x-td-proxy": "s", "remote-user": "pavel", "remote-groups": "admins" } }));
+    expect(await r.json()).toMatchObject({ role: "admin" });
+    expect((await h(new Request("http://x/map/api/whoami"))).status).toBe(401);
+    delete process.env.TD_PROXY_SECRET;
+  });
+});

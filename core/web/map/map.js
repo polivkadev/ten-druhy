@@ -29,7 +29,7 @@ function s(tag, attrs = {}, ...kids) {
   return el;
 }
 async function api(method, path, body, raw) {
-  const r = await fetch(path, { method, headers: { ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), ...(raw ? { "content-type": raw } : body !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(path.replace(/^\/v1\//, "/map/api/"), { method, headers: { ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), ...(raw ? { "content-type": raw } : body !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
   if (r.status === 401) { KEY = ""; proxy = false; render(); throw new Error("key"); }
   const ct = r.headers.get("content-type") || "";
   const data = ct.includes("json") ? await r.json() : await r.blob();
@@ -249,6 +249,6 @@ async function load() {
 }
 // Signed in through the proxy (Authelia)? Then no key is needed.
 (async () => {
-  if (!KEY) { try { const r = await fetch("/v1/whoami"); if (r.ok) { KEY = ""; proxy = true; } } catch {} }
+  try { const r = await fetch("/map/api/whoami"); if (r.ok) { KEY = ""; proxy = true; } } catch {}
   render(); if (KEY || proxy) load();
 })();
