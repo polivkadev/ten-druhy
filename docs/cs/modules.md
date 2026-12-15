@@ -10,7 +10,7 @@ Jádro Toho druhého jen směruje dotazy, spouští agenty a vede záznamy. Vše
 | Claude Code | Claude Code jako agent (funguje s předplatným Claude). Viz [Důkladný agent](deep-agent.md). |
 | Home Assistant | Najde, přečte a ovládá zařízení; HA skripty, které vrací data. |
 | Upozornění | Světelný kroužek, hlášení, notifikace, tiché hodiny; spouštěče z Home Assistantu. |
-| Mapa domu | Živá mapa domu, úvodní stránka aplikace. |
+| Mapa domu | Živá mapa domu, úvodní stránka aplikace. S robotickým vysavačem v plánu (`ROBOT`) přidá nástroje `vacuum_clean` (místnosti tak, jak je člověk řekne, podle patra, jehož mapu má robot načtenou) a `vacuum_dock` (mytí mopů, pauza, návrat do doku). |
 | Vlastní endpointy | Webhooky pro jakoukoli službu (Twilio, WhatsApp Cloud API, zkratky). Viz [Kanály](channels.md). |
 | WhatsApp | WhatsApp přes propojené zařízení. |
 | Vlastní nástroje | Nástroje bez programování a MCP servery. |

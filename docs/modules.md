@@ -10,7 +10,7 @@ The core of Ten druhý only routes requests, runs agents and keeps records. Ever
 | Claude Code | Claude Code as an agent (works with a Claude subscription). See [The deep agent](deep-agent.md). |
 | Home Assistant | Find, read and control devices; HA scripts that return data. |
 | Notifications | Light ring, announcements, pushes, quiet hours; triggered from HA. |
-| House map | The live map of your home at `/map`. |
+| House map | The live map of your home, the front page of the app. With a robot vacuum in the plan (`ROBOT`) it adds `vacuum_clean` (rooms as people name them, matched on the floor whose map is loaded) and `vacuum_dock` (wash mops, pause, go home). |
 | Custom endpoints | Webhooks for any service (Twilio, WhatsApp Cloud API, shortcuts). See [Channels](channels.md). |
 | WhatsApp | WhatsApp through a linked device. |
 | Custom tools | Tools you build without code, and MCP servers. |
