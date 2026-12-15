@@ -53,3 +53,22 @@ describe("MCP servers", () => {
     void refreshMcp;
   });
 });
+
+describe("speech (Hlas)", () => {
+  test("tts, public clips", async () => {
+    const hlas = Bun.serve({ port: 0, async fetch(r) {
+      if (r.headers.get("authorization") !== "Bearer h") return new Response("no", { status: 401 });
+      const b = await r.json() as any; return new Response(new TextEncoder().encode(`WAV:${b.input}:${b.voice}`));
+    } });
+    app.settings.set("modules.enabled", [...app.settings.enabledModules(), "speech-hlas"]);
+    app.settings.set("modules.speech-hlas", { url: `http://localhost:${hlas.port}`, token: "h", voice: "gemini-charon", publicUrl: "https://td.example" });
+    const { clipUrl } = await import("../src/modules/speech-hlas.ts");
+    const url = clipUrl("Garáž se otvírá.");
+    expect(url).toStartWith("https://td.example/v1/clips/");
+    const h = (await import("../src/server.ts")).makeHandler(app);
+    const r = await h(new Request(`http://x${new URL(url).pathname}`));
+    expect(await r.text()).toBe("WAV:Garáž se otvírá.:gemini-charon");
+    expect((await h(new Request("http://x/v1/clips/nope.wav"))).status).toBe(404);
+    hlas.stop();
+  });
+});
