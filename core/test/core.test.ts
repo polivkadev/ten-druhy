@@ -259,3 +259,23 @@ describe("prefs", () => {
     expect(await (await h(new Request("http://x/v1/prefs", { headers: { authorization: `Bearer ${k}` } }))).json()).toEqual({ lang: "cs" });
   });
 });
+
+describe("announce", () => {
+  test("styles, channel defaults and the time-limit fallback", async () => {
+    const { announce } = await import("../src/announce.ts");
+    app.settings.set("announce.styles", { after: { text: "Say what else is happening.", fallback: "none" }, first: { text: "Say the event first." } });
+    // the demo model answers announcer prompts at once
+    const r1 = await announce(app, { event: "garage door opening", channel: "voice", mode: "first" });
+    expect(r1.mode).toBe("remark");
+    expect(String(r1.text).length).toBeGreaterThan(0);
+    // plain: the event as is, no model
+    expect((await announce(app, { event: "garage door opening", channel: "voice", mode: "plain" })).text).toBe("garage door opening");
+    // a channel with a time limit too short: the style's fallback decides
+    app.settings.set("channels.phone", { style: "voice", announce: { budgetMs: 1, style: "after" } });
+    const slow = app.engine.turn.bind(app.engine);
+    app.engine.turn = (async (...a: Parameters<typeof slow>) => { await Bun.sleep(50); return slow(...a); }) as typeof slow;
+    expect((await announce(app, { event: "garage door opening", channel: "phone" })).text).toBe("");
+    expect((await announce(app, { event: "garage door opening", channel: "phone", mode: "first" })).text).toBe("Garage door opening.");
+    app.engine.turn = slow;
+  });
+});

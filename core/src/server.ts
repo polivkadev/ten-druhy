@@ -203,7 +203,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const b = await body(req);
       if (typeof b.event !== "string" || !b.event.trim()) throw new HttpError(400, "event is required");
       return json(await announce(app, { event: b.event.trim(), context: typeof b.context === "string" ? b.context : undefined,
-        mode: b.mode === "plain" ? "plain" : "remark", lang: typeof b.lang === "string" ? b.lang : undefined, channel: key.channel ?? String(b.channel ?? "voice") }));
+        mode: typeof b.mode === "string" ? b.mode : undefined, lang: typeof b.lang === "string" ? b.lang : undefined, channel: key.channel ?? String(b.channel ?? "voice") }));
     }
 
     admin(key);

@@ -106,7 +106,7 @@ const homeAssistant: Module = {
     domains: { label: "Domains the agents may control", type: "json", default: ["light", "switch", "cover", "fan", "media_player", "vacuum", "scene", "script", "climate", "input_boolean"] },
     allowEntities: { label: "Only these entities (empty = all in the allowed domains)", type: "json", default: [] },
     denyEntities: { label: "Never these entities", type: "json", default: [] },
-    infoScripts: { label: "Scripts that answer questions (read-only): [{\"entity\": \"script.weather\", \"description\": \"…\"}]", type: "json", default: [] },
+    infoScripts: { label: "Scripts that answer questions (read-only): [{\"entity\": \"script.weather\", \"description\": \"…\"}]", type: "json", default: [], help: "Add \"announce\": true (and \"variables\") to give a script's answer to announcements as house facts." },
   },
   tools: (config): Tool[] => [
     ...((config.infoScripts as { entity: string; description?: string }[] | undefined)?.length ? [{

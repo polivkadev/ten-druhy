@@ -187,4 +187,6 @@ export interface ChannelConfig {
   style: string;
   /** Where async answers are POSTed (optional; otherwise poll GET /v1/turns/:id) */
   webhook?: string;
+  /** Defaults for POST /v1/announce from this channel: audio clips, house facts, time limit, style */
+  announce?: import("./announce.ts").ChannelAnnounce;
 }
