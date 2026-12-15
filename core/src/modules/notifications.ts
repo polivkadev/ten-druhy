@@ -31,6 +31,13 @@ const kinds = (c: Record<string, unknown>) => (Array.isArray(c.kinds) ? c.kinds 
 const active = (): Active[] => app!.settings.get("notifications.active", [] as Active[]);
 const setActive = (a: Active[]) => app!.settings.set("notifications.active", a);
 
+/** Optionally mirror the active kinds into an HA input_text (comma list), for automations that read it */
+async function mirror(c: Record<string, unknown>) {
+  const entity = c.mirror as string | undefined;
+  if (!entity) return;
+  await ha("input_text", "set_value", { entity_id: entity, value: active().map((a) => a.kind).join(",").slice(0, 255) });
+}
+
 function quiet(c: Record<string, unknown>, hour = new Date().getHours()) {
   const q = c.quietHours as [number, number] | undefined;
   if (!q) return false;
@@ -89,12 +96,14 @@ export async function notify(action: string, kindId: string, message?: string, a
     if (!k) throw new Error(`no notification kind "${kindId}"`);
     const text = message?.trim() || k.message || k.name;
     setActive([...list.filter((a) => a.kind !== k.id), { kind: k.id, message: text, since: new Date().toISOString() }]);
+    await mirror(c);
     await showRing(c);
     const spoken = announce && k.announce !== false ? await say(c, text, k) : "silent";
     return { active: active(), spoken };
   }
   if (action === "clear") {
     setActive(kindId === "all" ? [] : list.filter((a) => a.kind !== kindId));
+    await mirror(c);
     await showRing(c);
     return { active: active() };
   }
@@ -123,6 +132,7 @@ const notifications: Module = {
     away: { label: "Otherwise push with: {notify: 'notify.mobile_app_…', title}", type: "json", default: null },
     quietHours: { label: "Quiet hours [from, to] (ring only)", type: "json", default: [22, 7] },
     remindPrefix: { label: "Reminder prefix", type: "string", default: "Still waiting:" },
+    mirror: { label: "Mirror the active kinds into this HA input_text (optional)", type: "string", default: "" },
   },
   init(a) { app = a; },
   tools: (): Tool[] => [
