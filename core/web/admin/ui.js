@@ -223,5 +223,5 @@ export const KIND = () => ({
 
 /** Module names in the interface language (plugins keep their own) */
 const MOD_CS = { clock: "Hodiny", "demo-house": "Ukázkový dům", "demo-ai": "Ukázkový model", openai: "OpenAI-kompatibilní", notifications: "Upozornění", "house-map": "Mapa domu",
-  endpoints: "Webhooky", "custom-tools": "Vlastní nástroje", reminders: "Připomínky", "speech-hlas": "Řeč (Hlas)" };
+  endpoints: "Webhooky", "custom-tools": "Vlastní nástroje", reminders: "Připomínky", "speech-hlas": "Řeč (Hlas)", "web-search": "Hledání na webu" };
 export const modName = (m) => (S.LANG === "cs" && MOD_CS[m.id]) || m.name;

@@ -16,6 +16,7 @@ The core of Ten druhý only routes requests, runs agents and keeps records. Ever
 | Custom tools | Tools you build without code, and MCP servers. |
 | Reminders | Reminders and repeating tasks for every channel. |
 | Speech (Hlas) | Text-to-speech and speech-to-text through a Hlas server. |
+| Web search | `web_search` (an answer from the web with sources: Gemini with Google Search, Brave or SearXNG) and `web_fetch` (one page as text; addresses inside your network refused unless allowed). |
 | Clock | The current date and time. |
 | Demo house, Demo model | For trying the app. |
 

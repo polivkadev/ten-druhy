@@ -16,6 +16,7 @@ Jádro Toho druhého jen směruje dotazy, spouští agenty a vede záznamy. Vše
 | Vlastní nástroje | Nástroje bez programování a MCP servery. |
 | Připomínky | Připomínky a opakované úkoly pro všechny kanály. |
 | Řeč (Hlas) | Převod textu na řeč a zpět přes server Hlas. |
+| Hledání na webu | `web_search` (odpověď z webu i se zdroji: Gemini s Google Search, Brave nebo SearXNG) a `web_fetch` (jedna stránka jako text; adresy z domácí sítě jen když to povolíš). |
 | Hodiny | Aktuální datum a čas. |
 | Ukázkový dům, ukázkový model | Na vyzkoušení. |
 

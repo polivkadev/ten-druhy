@@ -18,10 +18,11 @@ import houseMap from "./modules/house-map.ts";
 import customTools from "./modules/custom-tools.ts";
 import reminders from "./modules/reminders.ts";
 import speechHlas from "./modules/speech-hlas.ts";
+import webSearch from "./modules/web-search.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch];
 
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
 
