@@ -34,17 +34,28 @@ async function mails(c: Record<string, unknown>, lang: string) {
     const list = Array.isArray(r) ? r : r?.messages ?? r?.results ?? (typeof r === "string" ? (() => { try { const j = JSON.parse(r); return j.messages ?? j.results ?? j; } catch { return []; } })() : []);
     for (const m of Array.isArray(list) ? list : []) { const id = String(m.uid ?? m.id ?? m.messageId ?? JSON.stringify(m).slice(0, 80)); if (!seen.has(id)) seen.set(id, m); }
   }
-  const out: string[] = [];
-  for (const m of [...seen.values()].slice(0, Number(c.maxMails ?? 25))) {
-    let body = "";
-    if (read && m.uid) {
-      const t0 = Date.now();
-      const r: any = await app!.registry.runTool(read, { uid: m.uid, folder: m.folder ?? "INBOX", max_chars: 3000 }, ctx(lang)).catch(() => null);
-      console.log(`[packages] read ${m.uid}: ${Date.now() - t0} ms`);
-      body = typeof r === "string" ? r : JSON.stringify(r ?? "");
-    }
-    out.push(`--- mail ${m.uid ?? ""}\nFrom: ${m.from ?? ""}\nDate: ${m.date ?? ""}\nSubject: ${m.subject ?? ""}\n${(body || m.snippet || m.preview || "").slice(0, 3000)}`);
+  // e-mails don't change: each is read once and remembered, and up to four are read at the same time
+  const memo = app!.settings.get("packages.mailCache", {} as Record<string, string>);
+  const picked = [...seen.values()].slice(0, Number(c.maxMails ?? 25));
+  const readOne = async (m: any) => {
+    const id = String(m.uid ?? "");
+    if (!read || !id) return String(m.snippet ?? m.preview ?? "");
+    if (memo[id] !== undefined) return memo[id];
+    const t0 = Date.now();
+    const r: any = await app!.registry.runTool(read, { uid: m.uid, folder: m.folder ?? "INBOX", max_chars: 3000 }, ctx(lang)).catch(() => null);
+    console.log(`[packages] read ${id}: ${Date.now() - t0} ms`);
+    const text = (typeof r === "string" ? r : JSON.stringify(r ?? "")).slice(0, 3000);
+    if (r) memo[id] = text;
+    return text;
+  };
+  const bodies: string[] = new Array(picked.length);
+  for (let i = 0; i < picked.length; i += 4) {
+    const chunk = picked.slice(i, i + 4);
+    (await Promise.all(chunk.map(readOne))).forEach((b, j) => { bodies[i + j] = b; });
   }
+  const keep = Object.keys(memo).slice(-400);
+  app!.settings.set("packages.mailCache", Object.fromEntries(keep.map((k) => [k, memo[k]])));
+  const out = picked.map((m, i) => `--- mail ${m.uid ?? ""}\nFrom: ${m.from ?? ""}\nDate: ${m.date ?? ""}\nSubject: ${m.subject ?? ""}\n${bodies[i] || ""}`);
   return out;
 }
 
@@ -93,7 +104,13 @@ export function isPast(p: Package, day = today()) {
   return false;
 }
 
-export async function refresh(lang = "cs") {
+let running: Promise<Package[]> | null = null;
+/** One check at a time: a second request joins the one already running */
+export function refresh(lang = "cs"): Promise<Package[]> {
+  running ??= doRefresh(lang).finally(() => { running = null; });
+  return running;
+}
+async function doRefresh(lang: string) {
   const c = cfg();
   const t0 = Date.now();
   const texts = await mails(c, lang);
