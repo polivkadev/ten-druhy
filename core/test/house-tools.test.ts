@@ -50,3 +50,12 @@ test("calendar_add: all-day and timed events through Home Assistant, only to all
   await expect(addCalendarEvent(cfg, { title: "x", start: "2026-12-18", calendar: "calendar.work" })).rejects.toThrow("isn't a calendar");
   ha.stop(true);
 });
+
+test("packages: past pickups and old expected days count as done", async () => {
+  const { isPast } = await import("../src/modules/packages.ts");
+  const base = { key: "k", updated: "2026-12-16T00:00:00Z" };
+  expect(isPast({ ...base, status: "ready_for_pickup", pickupUntil: "2026-12-11" }, "2026-12-16")).toBe(true);
+  expect(isPast({ ...base, status: "ready_for_pickup", pickupUntil: "2026-12-18" }, "2026-12-16")).toBe(false);
+  expect(isPast({ ...base, status: "shipped", expected: "2026-12-12" }, "2026-12-16")).toBe(true);
+  expect(isPast({ ...base, status: "shipped", expected: "2026-12-15" }, "2026-12-16")).toBe(false);
+});

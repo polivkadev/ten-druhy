@@ -28,7 +28,9 @@ async function mails(c: Record<string, unknown>, lang: string) {
   const since = new Date(Date.now() - Number(c.lookbackDays ?? 14) * 86400e3).toISOString().slice(0, 10);
   const seen = new Map<string, any>();
   for (const q of (c.searchQueries ?? []) as string[]) {
+    const t0 = Date.now();
     const r: any = await app!.registry.runTool(search, { query: q, since, limit: 15 }, ctx(lang)).catch(() => null);
+    console.log(`[packages] search "${q}": ${Date.now() - t0} ms`);
     const list = Array.isArray(r) ? r : r?.messages ?? r?.results ?? (typeof r === "string" ? (() => { try { const j = JSON.parse(r); return j.messages ?? j.results ?? j; } catch { return []; } })() : []);
     for (const m of Array.isArray(list) ? list : []) { const id = String(m.uid ?? m.id ?? m.messageId ?? JSON.stringify(m).slice(0, 80)); if (!seen.has(id)) seen.set(id, m); }
   }
@@ -36,7 +38,9 @@ async function mails(c: Record<string, unknown>, lang: string) {
   for (const m of [...seen.values()].slice(0, Number(c.maxMails ?? 25))) {
     let body = "";
     if (read && m.uid) {
+      const t0 = Date.now();
       const r: any = await app!.registry.runTool(read, { uid: m.uid, folder: m.folder ?? "INBOX", max_chars: 3000 }, ctx(lang)).catch(() => null);
+      console.log(`[packages] read ${m.uid}: ${Date.now() - t0} ms`);
       body = typeof r === "string" ? r : JSON.stringify(r ?? "");
     }
     out.push(`--- mail ${m.uid ?? ""}\nFrom: ${m.from ?? ""}\nDate: ${m.date ?? ""}\nSubject: ${m.subject ?? ""}\n${(body || m.snippet || m.preview || "").slice(0, 3000)}`);
@@ -51,7 +55,7 @@ async function extract(c: Record<string, unknown>, texts: string[]): Promise<Omi
   const gc = g && app!.settings.enabledModules().includes("gemini") ? app!.registry.config(g) : null;
   if (!gc?.apiKey) throw new Error("reading the e-mails needs the Gemini module with a key");
   const base = String(gc.baseUrl || "https://generativelanguage.googleapis.com/v1beta");
-  const prompt = `These are shopping and shipping e-mails. List every package that is on its way or waiting, merging e-mails about the same package (same tracking or order number). Today is ${new Date().toISOString().slice(0, 10)}. For each: shop, what (a few words), carrier (e.g. Zásilkovna, PPL, DPD, Balíkovna, Česká pošta, GLS, Alzabox), tracking (number or order number), status (ordered, shipped, out_for_delivery, ready_for_pickup, delivered), expected (YYYY-MM-DD of the expected delivery or pickup day if the mails say it, else empty), pickupPlace, pickupUntil (YYYY-MM-DD). Leave out newsletters, invoices for services and anything that isn't a physical package. Answer only with JSON: {"packages": [...]}\n\n${texts.join("\n\n")}`;
+  const prompt = `These are shopping and shipping e-mails. List every package that is on its way or waiting, merging e-mails about the same package (same tracking or order number). Today is ${new Date().toISOString().slice(0, 10)}. For each: shop, what (a few words), carrier (e.g. Zásilkovna, PPL, DPD, Balíkovna, Česká pošta, GLS, Alzabox), tracking (number or order number), status (ordered, shipped, out_for_delivery, ready_for_pickup, delivered; use delivered when a later e-mail says it was delivered or picked up), expected (YYYY-MM-DD of the expected delivery or pickup day if the mails say it, else empty), pickupPlace, pickupUntil (YYYY-MM-DD). Leave out newsletters, invoices for services and anything that isn't a physical package. Answer only with JSON: {"packages": [...]}\n\n${texts.join("\n\n")}`;
   const r = await fetch(`${base}/models/${String(c.model || "gemini-3.5-flash")}:generateContent`, {
     method: "POST", headers: { "x-goog-api-key": String(gc.apiKey), "content-type": "application/json" }, signal: AbortSignal.timeout(60_000),
     body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
@@ -78,11 +82,24 @@ export function merge(stored: Package[], found: Omit<Package, "key" | "updated">
   return [...byKey.values()].filter((p) => p.status !== "delivered" || Date.now() - Date.parse(p.updated) < 14 * 86400e3);
 }
 
-const title = (p: Package) => `📦 ${[p.shop, p.what].filter(Boolean).join(": ") || "Balík"}${p.carrier ? ` (${p.carrier})` : ""}`;
+/** The calendar shows the shop and carrier; what's inside only if the setting says so (presents!) */
+const title = (p: Package, details: boolean) => `📦 ${(details ? [p.shop, p.what] : [p.shop]).filter(Boolean).join(": ") || "Balík"}${p.carrier ? ` (${p.carrier})` : ""}`;
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+/** Past its pickup deadline, or more than two days past the expected day without news: assume it's done */
+export function isPast(p: Package, day = today()) {
+  if (p.status === "delivered") return true;
+  if (p.pickupUntil && p.pickupUntil < day) return true;
+  if (p.expected && p.status !== "ready_for_pickup") { const d = new Date(`${p.expected}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 2); if (d.toISOString().slice(0, 10) < day) return true; }
+  return false;
+}
 
 export async function refresh(lang = "cs") {
   const c = cfg();
-  const found = await extract(c, await mails(c, lang));
+  const t0 = Date.now();
+  const texts = await mails(c, lang);
+  const t1 = Date.now();
+  const found = await extract(c, texts);
+  console.log(`[packages] ${texts.length} mails in ${t1 - t0} ms, read by the model in ${Date.now() - t1} ms`);
   const list = merge(all(), found);
   // calendar: one all-day event per expected day
   const haMod = app!.registry.get("home-assistant");
@@ -90,11 +107,11 @@ export async function refresh(lang = "cs") {
   if (c.addToCalendar && calendar && haMod) {
     const { addCalendarEvent } = await import("./home-assistant.ts");
     for (const p of list) {
-      if (!p.expected || p.status === "delivered" || p.calendarDay === p.expected) continue;
+      if (!p.expected || isPast(p) || p.calendarDay === p.expected) continue;
       if (Date.parse(p.expected) < Date.now() - 86400e3) continue;
       try {
-        await addCalendarEvent({ ...app!.registry.config(haMod), writableCalendars: [calendar] }, { calendar, title: title(p) + (p.calendarDay ? " (nový termín)" : ""), start: p.expected,
-          description: [p.tracking && `Číslo: ${p.tracking}`, p.pickupPlace && `Výdejna: ${p.pickupPlace}`, p.pickupUntil && `Vyzvednout do: ${p.pickupUntil}`].filter(Boolean).join("\n") });
+        await addCalendarEvent({ ...app!.registry.config(haMod), writableCalendars: [calendar] }, { calendar, title: title(p, !!c.calendarDetails) + (p.calendarDay ? " (nový termín)" : ""), start: p.expected,
+          description: [c.calendarDetails && p.what, p.tracking && `Číslo: ${p.tracking}`, p.pickupPlace && `Výdejna: ${p.pickupPlace}`, p.pickupUntil && `Vyzvednout do: ${p.pickupUntil}`].filter(Boolean).join("\n") });
         p.calendarDay = p.expected;
       } catch (e) { console.error("packages calendar:", (e as Error).message); }
     }
@@ -103,7 +120,7 @@ export async function refresh(lang = "cs") {
   const to = (c.notifyTo ?? []) as string[];
   if (to.length) {
     const { messagePerson, whatsappReady } = await import("./whatsapp.ts");
-    if (whatsappReady()) for (const p of list.filter((x) => x.status === "ready_for_pickup" && !x.pickupNotified)) {
+    if (whatsappReady()) for (const p of list.filter((x) => x.status === "ready_for_pickup" && !x.pickupNotified && !isPast(x))) {
       const text = `📦 Čeká na vyzvednutí: ${[p.shop, p.what].filter(Boolean).join(" – ")}${p.pickupPlace ? `\n📍 ${p.pickupPlace}` : ""}${p.pickupUntil ? `\n⏳ do ${p.pickupUntil}` : ""}${p.tracking ? `\n# ${p.tracking}` : ""}`;
       let sent = false;
       for (const who of to) sent = (await messagePerson(who, text).then(() => true).catch(() => false)) || sent;
@@ -130,6 +147,7 @@ const packages: Module = {
     maxMails: { label: "Read at most … e-mails per check", type: "number", default: 25 },
     model: { label: "Gemini model that reads them", type: "string", default: "gemini-3.5-flash" },
     addToCalendar: { label: "Put expected deliveries in a calendar", type: "boolean", default: false },
+    calendarDetails: { label: "Say what's inside in the calendar", type: "boolean", default: false, help: "Off: the event says only the shop and carrier, so presents stay a surprise." },
     calendar: { label: "Calendar", type: "string", default: "", help: "Empty: the Home Assistant module's calendar for new events." },
     notifyTo: { label: "Tell these people when a package is ready for pickup (user ids)", type: "json", default: [] },
     intervalMinutes: { label: "Check every … minutes", type: "number", default: 120 },
@@ -144,10 +162,17 @@ const packages: Module = {
   tools: (): Tool[] => [
     { name: "packages_list", description: "Packages on their way or waiting for pickup (from the e-mails): shop, what, carrier, status, expected day, pickup place and deadline. Use for \"co mi má přijít?\", \"kde je balík z Alzy?\".", kind: "read",
       parameters: { type: "object", properties: { includeDelivered: { type: "boolean" } } },
-      async run(args) { return all().filter((p) => args.includeDelivered || p.status !== "delivered").map(view); } },
+      async run(args) { return all().filter((p) => args.includeDelivered || !isPast(p)).map(view); } },
     { name: "packages_check", description: "Check the e-mail for new package news now (takes up to a minute), then list the packages.", kind: "write",
       parameters: { type: "object", properties: {} },
-      async run(_a, ctx2) { return (await refresh(ctx2.lang)).filter((p) => p.status !== "delivered").map(view); } },
+      async run(_a, ctx2) {
+        // reading the mail can take minutes: answer within ~12 s with what's known, and let the check finish
+        const job = refresh(ctx2.lang);
+        job.catch((e) => console.error("packages:", (e as Error).message));
+        const done = await Promise.race([job.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 12_000))]).catch(() => false);
+        const list = all().filter((p) => !isPast(p)).map(view);
+        return done ? list : { stillChecking: true, note: "the mail check continues in the background; this is what was known before", packages: list };
+      } },
   ],
   routes: [{ method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all()) }],
 };
