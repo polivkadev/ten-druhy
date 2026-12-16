@@ -69,6 +69,32 @@ export function haStateStream(config: Record<string, unknown>, onChange: (entity
   return () => { stopped = true; ws?.close(); };
 }
 
+/** Create a calendar event through Home Assistant (calendar.create_event); used by calendar_add and other modules */
+export async function addCalendarEvent(config: Record<string, unknown>, e: { title: string; start: string; end?: string; description?: string; location?: string; calendar?: string }) {
+  const cal = e.calendar || String(config.defaultCalendar || "");
+  if (!cal) throw new Error("no calendar set (Home Assistant module → Calendar for new events)");
+  const allowedCals = [String(config.defaultCalendar || ""), ...((config.writableCalendars as string[] | undefined) ?? [])].filter(Boolean);
+  if (!allowedCals.includes(cal)) throw new Error(`${cal} isn't a calendar agents may add to`);
+  const allDay = /^\d{4}-\d{2}-\d{2}$/.test(e.start);
+  const data: Record<string, unknown> = { entity_id: cal, summary: e.title };
+  if (allDay) {
+    const endDay = e.end && /^\d{4}-\d{2}-\d{2}$/.test(e.end) ? e.end : e.start;
+    const next = new Date(`${endDay}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
+    Object.assign(data, { start_date: e.start, end_date: next.toISOString().slice(0, 10) }); // HA's end date is exclusive
+  } else {
+    const start = new Date(e.start);
+    if (isNaN(start.getTime())) throw new Error("start must be an ISO date or date-time");
+    const end = e.end ? new Date(e.end) : new Date(start.getTime() + 3600e3);
+    const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 19);
+    Object.assign(data, { start_date_time: /[zZ]|[+-]\d{2}:?\d{2}$/.test(e.start) ? e.start : local(start), end_date_time: e.end && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(e.end) ? e.end : local(end) });
+    if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(e.start)) data.start_date_time = e.start;
+  }
+  if (e.description) data.description = e.description;
+  if (e.location) data.location = e.location;
+  await haClient(config).call("calendar", "create_event", data);
+  return { added: true, calendar: cal, title: e.title, start: e.start, allDay };
+}
+
 const clients = new Map<string, HaClient>();
 export function haClient(config: Record<string, unknown>): HaClient {
   const url = String(config.url ?? ""), token = String(config.token ?? "");
@@ -106,9 +132,24 @@ const homeAssistant: Module = {
     domains: { label: "Domains the agents may control", type: "json", default: ["light", "switch", "cover", "fan", "media_player", "vacuum", "scene", "script", "climate", "input_boolean"] },
     allowEntities: { label: "Only these entities (empty = all in the allowed domains)", type: "json", default: [] },
     denyEntities: { label: "Never these entities", type: "json", default: [] },
+    defaultCalendar: { label: "Calendar for new events", type: "string", default: "", help: "e.g. calendar.family. calendar_add writes here unless another allowed calendar is named." },
+    writableCalendars: { label: "Other calendars agents may add to", type: "json", default: [] },
     infoScripts: { label: "Scripts that answer questions (read-only): [{\"entity\": \"script.weather\", \"description\": \"…\"}]", type: "json", default: [], help: "Add \"announce\": true (and \"variables\") to give a script's answer to announcements as house facts." },
   },
   tools: (config): Tool[] => [
+    ...(config.defaultCalendar ? [{
+      name: "calendar_add",
+      description: `Add an event to the family calendar (${config.defaultCalendar}${(config.writableCalendars as string[] | undefined)?.length ? `, or one of: ${(config.writableCalendars as string[]).join(", ")}` : ""}). Times are local ISO date-times (2026-12-18T16:30:00) or, for all-day events, dates (2026-12-18).`,
+      kind: "write" as const,
+      parameters: { type: "object", properties: {
+        title: { type: "string", description: "what it is, short" },
+        start: { type: "string", description: "ISO date-time, or a date for all-day" },
+        end: { type: "string", description: "optional; default one hour later, or the same day for all-day" },
+        description: { type: "string" }, location: { type: "string" },
+        calendar: { type: "string", description: "optional calendar entity, default the family calendar" },
+      }, required: ["title", "start"] },
+      async run(args: Record<string, unknown>) { return addCalendarEvent(config, args as any); },
+    }] : []),
     ...((config.infoScripts as { entity: string; description?: string }[] | undefined)?.length ? [{
       name: "ha_info",
       description: "Ask Home Assistant for information through one of these read-only scripts (pass their fields in variables): "

@@ -19,10 +19,13 @@ import customTools from "./modules/custom-tools.ts";
 import reminders from "./modules/reminders.ts";
 import speechHlas from "./modules/speech-hlas.ts";
 import webSearch from "./modules/web-search.ts";
+import homelab from "./modules/homelab.ts";
+import packages from "./modules/packages.ts";
+import schoolLunch from "./modules/school-lunch.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch, homelab, packages, schoolLunch];
 
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[] }
 

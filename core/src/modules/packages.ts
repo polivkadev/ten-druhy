@@ -1,0 +1,155 @@
+// Packages: finds shipping and delivery e-mails through a mail tool (any MCP mail server's search and read tools,
+// named in the settings), reads them with a model into a list of packages (shop, what, carrier, tracking number,
+// status, expected day, pickup place), puts expected deliveries into a calendar, and tells people when a package
+// is ready for pickup. Everything (which tools, what to search for, which calendar, who's told) is a setting.
+import type { App } from "../app.ts";
+import type { Module, Tool } from "../types.ts";
+
+export interface Package {
+  key: string; shop?: string; what?: string; carrier?: string; tracking?: string;
+  status: "ordered" | "shipped" | "out_for_delivery" | "ready_for_pickup" | "delivered" | "unknown";
+  expected?: string; pickupPlace?: string; pickupUntil?: string; updated: string; source?: string;
+  calendarDay?: string; pickupNotified?: boolean;
+}
+
+let app: App | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
+let lastRun = 0;
+const cfg = () => app!.registry.config(app!.registry.get("packages")!);
+const all = (): Package[] => app!.settings.get("packages.items", [] as Package[]);
+const save = (p: Package[]) => app!.settings.set("packages.items", p.slice(-200));
+
+const ctx = (lang: string) => ({ user: null, channel: "system", sessionId: "packages", lang }) as any;
+
+/** Pull candidate e-mails with the configured mail tools */
+async function mails(c: Record<string, unknown>, lang: string) {
+  const search = String(c.mailSearchTool || ""), read = String(c.mailReadTool || "");
+  if (!search) throw new Error("no mail search tool set (Packages → mailSearchTool)");
+  const since = new Date(Date.now() - Number(c.lookbackDays ?? 14) * 86400e3).toISOString().slice(0, 10);
+  const seen = new Map<string, any>();
+  for (const q of (c.searchQueries ?? []) as string[]) {
+    const r: any = await app!.registry.runTool(search, { query: q, since, limit: 15 }, ctx(lang)).catch(() => null);
+    const list = Array.isArray(r) ? r : r?.messages ?? r?.results ?? (typeof r === "string" ? (() => { try { const j = JSON.parse(r); return j.messages ?? j.results ?? j; } catch { return []; } })() : []);
+    for (const m of Array.isArray(list) ? list : []) { const id = String(m.uid ?? m.id ?? m.messageId ?? JSON.stringify(m).slice(0, 80)); if (!seen.has(id)) seen.set(id, m); }
+  }
+  const out: string[] = [];
+  for (const m of [...seen.values()].slice(0, Number(c.maxMails ?? 25))) {
+    let body = "";
+    if (read && m.uid) {
+      const r: any = await app!.registry.runTool(read, { uid: m.uid, folder: m.folder ?? "INBOX", max_chars: 3000 }, ctx(lang)).catch(() => null);
+      body = typeof r === "string" ? r : JSON.stringify(r ?? "");
+    }
+    out.push(`--- mail ${m.uid ?? ""}\nFrom: ${m.from ?? ""}\nDate: ${m.date ?? ""}\nSubject: ${m.subject ?? ""}\n${(body || m.snippet || m.preview || "").slice(0, 3000)}`);
+  }
+  return out;
+}
+
+/** The model turns the e-mails into packages (JSON) */
+async function extract(c: Record<string, unknown>, texts: string[]): Promise<Omit<Package, "key" | "updated">[]> {
+  if (!texts.length) return [];
+  const g = app!.registry.get("gemini");
+  const gc = g && app!.settings.enabledModules().includes("gemini") ? app!.registry.config(g) : null;
+  if (!gc?.apiKey) throw new Error("reading the e-mails needs the Gemini module with a key");
+  const base = String(gc.baseUrl || "https://generativelanguage.googleapis.com/v1beta");
+  const prompt = `These are shopping and shipping e-mails. List every package that is on its way or waiting, merging e-mails about the same package (same tracking or order number). Today is ${new Date().toISOString().slice(0, 10)}. For each: shop, what (a few words), carrier (e.g. Zásilkovna, PPL, DPD, Balíkovna, Česká pošta, GLS, Alzabox), tracking (number or order number), status (ordered, shipped, out_for_delivery, ready_for_pickup, delivered), expected (YYYY-MM-DD of the expected delivery or pickup day if the mails say it, else empty), pickupPlace, pickupUntil (YYYY-MM-DD). Leave out newsletters, invoices for services and anything that isn't a physical package. Answer only with JSON: {"packages": [...]}\n\n${texts.join("\n\n")}`;
+  const r = await fetch(`${base}/models/${String(c.model || "gemini-3.5-flash")}:generateContent`, {
+    method: "POST", headers: { "x-goog-api-key": String(gc.apiKey), "content-type": "application/json" }, signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
+  });
+  if (!r.ok) throw new Error(`Gemini: HTTP ${r.status}`);
+  const d: any = await r.json();
+  const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+  try { return (JSON.parse(text).packages ?? []) as any[]; } catch { return []; }
+}
+
+const keyOf = (p: Partial<Package>) => (p.tracking || `${p.shop ?? ""}|${p.what ?? ""}`).toLowerCase().replace(/\s+/g, "");
+
+/** Merge new findings into the stored list; returns the stored list */
+export function merge(stored: Package[], found: Omit<Package, "key" | "updated">[], now = new Date().toISOString()): Package[] {
+  const byKey = new Map(stored.map((p) => [p.key, p]));
+  for (const f of found) {
+    const key = keyOf(f);
+    if (!key || key === "|") continue;
+    const prev = byKey.get(key);
+    byKey.set(key, { ...prev, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== "" && v != null)), key, status: (f.status as Package["status"]) || prev?.status || "unknown", updated: now,
+      calendarDay: prev?.calendarDay, pickupNotified: prev?.pickupNotified } as Package);
+  }
+  // delivered ones are kept for two weeks
+  return [...byKey.values()].filter((p) => p.status !== "delivered" || Date.now() - Date.parse(p.updated) < 14 * 86400e3);
+}
+
+const title = (p: Package) => `📦 ${[p.shop, p.what].filter(Boolean).join(": ") || "Balík"}${p.carrier ? ` (${p.carrier})` : ""}`;
+
+export async function refresh(lang = "cs") {
+  const c = cfg();
+  const found = await extract(c, await mails(c, lang));
+  const list = merge(all(), found);
+  // calendar: one all-day event per expected day
+  const haMod = app!.registry.get("home-assistant");
+  const calendar = String(c.calendar || (haMod ? app!.registry.config(haMod).defaultCalendar : "") || "");
+  if (c.addToCalendar && calendar && haMod) {
+    const { addCalendarEvent } = await import("./home-assistant.ts");
+    for (const p of list) {
+      if (!p.expected || p.status === "delivered" || p.calendarDay === p.expected) continue;
+      if (Date.parse(p.expected) < Date.now() - 86400e3) continue;
+      try {
+        await addCalendarEvent({ ...app!.registry.config(haMod), writableCalendars: [calendar] }, { calendar, title: title(p) + (p.calendarDay ? " (nový termín)" : ""), start: p.expected,
+          description: [p.tracking && `Číslo: ${p.tracking}`, p.pickupPlace && `Výdejna: ${p.pickupPlace}`, p.pickupUntil && `Vyzvednout do: ${p.pickupUntil}`].filter(Boolean).join("\n") });
+        p.calendarDay = p.expected;
+      } catch (e) { console.error("packages calendar:", (e as Error).message); }
+    }
+  }
+  // ready for pickup: tell the people in notifyTo once
+  const to = (c.notifyTo ?? []) as string[];
+  if (to.length) {
+    const { messagePerson, whatsappReady } = await import("./whatsapp.ts");
+    if (whatsappReady()) for (const p of list.filter((x) => x.status === "ready_for_pickup" && !x.pickupNotified)) {
+      const text = `📦 Čeká na vyzvednutí: ${[p.shop, p.what].filter(Boolean).join(" – ")}${p.pickupPlace ? `\n📍 ${p.pickupPlace}` : ""}${p.pickupUntil ? `\n⏳ do ${p.pickupUntil}` : ""}${p.tracking ? `\n# ${p.tracking}` : ""}`;
+      let sent = false;
+      for (const who of to) sent = (await messagePerson(who, text).then(() => true).catch(() => false)) || sent;
+      if (sent) p.pickupNotified = true;
+    }
+  }
+  save(list); lastRun = Date.now();
+  return list;
+}
+
+const view = (p: Package) => ({ shop: p.shop, what: p.what, carrier: p.carrier, status: p.status, expected: p.expected, pickupPlace: p.pickupPlace, pickupUntil: p.pickupUntil, tracking: p.tracking });
+
+const packages: Module = {
+  id: "packages",
+  name: "Packages",
+  description: "Finds packages in your e-mail, puts expected deliveries in the calendar and tells you when one is ready for pickup.",
+  category: "tools",
+  help: "Reads shipping and delivery e-mails through a mail tool (for example a mail MCP server added under Custom tools), keeps a list of packages (shop, what, carrier, tracking number, status, expected day, pickup place), adds expected deliveries to a calendar and sends a WhatsApp message when a package is ready for pickup. \"Co mi má přijít?\" answers from the list. Which mail tools, what to search for, which calendar and who's told are all settings.",
+  settings: {
+    mailSearchTool: { label: "Mail search tool", type: "string", default: "", required: true, help: "The name of a tool that searches e-mail, e.g. mail_search_messages from a mail MCP server." },
+    mailReadTool: { label: "Mail read tool", type: "string", default: "", help: "Optional: a tool that reads one message by uid, e.g. mail_read_message." },
+    searchQueries: { label: "What to search for", type: "json", default: ["zásilka", "balík", "objednávka odeslána", "doručení", "výdejní místo", "shipped", "delivery"] },
+    lookbackDays: { label: "Look back … days", type: "number", default: 14 },
+    maxMails: { label: "Read at most … e-mails per check", type: "number", default: 25 },
+    model: { label: "Gemini model that reads them", type: "string", default: "gemini-3.5-flash" },
+    addToCalendar: { label: "Put expected deliveries in a calendar", type: "boolean", default: false },
+    calendar: { label: "Calendar", type: "string", default: "", help: "Empty: the Home Assistant module's calendar for new events." },
+    notifyTo: { label: "Tell these people when a package is ready for pickup (user ids)", type: "json", default: [] },
+    intervalMinutes: { label: "Check every … minutes", type: "number", default: 120 },
+  },
+  init(a) {
+    app = a;
+    if (timer || process.env.NODE_ENV === "test") return;
+    const tick = () => { if (a.settings.enabledModules().includes("packages") && cfg().mailSearchTool && Date.now() - lastRun >= Number(cfg().intervalMinutes ?? 120) * 60e3 - 5000) refresh(a.settings.lang()).catch((e) => console.error("packages:", (e as Error).message)); };
+    timer = setInterval(tick, 5 * 60_000); (timer as any).unref?.();
+    setTimeout(tick, 60_000);
+  },
+  tools: (): Tool[] => [
+    { name: "packages_list", description: "Packages on their way or waiting for pickup (from the e-mails): shop, what, carrier, status, expected day, pickup place and deadline. Use for \"co mi má přijít?\", \"kde je balík z Alzy?\".", kind: "read",
+      parameters: { type: "object", properties: { includeDelivered: { type: "boolean" } } },
+      async run(args) { return all().filter((p) => args.includeDelivered || p.status !== "delivered").map(view); } },
+    { name: "packages_check", description: "Check the e-mail for new package news now (takes up to a minute), then list the packages.", kind: "write",
+      parameters: { type: "object", properties: {} },
+      async run(_a, ctx2) { return (await refresh(ctx2.lang)).filter((p) => p.status !== "delivered").map(view); } },
+  ],
+  routes: [{ method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all()) }],
+};
+
+export default packages;

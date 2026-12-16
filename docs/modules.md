@@ -8,7 +8,7 @@ The core of Ten druhý only routes requests, runs agents and keeps records. Ever
 |---|---|
 | Gemini, Anthropic, OpenAI-compatible | Models for the agents. |
 | Claude Code | Claude Code as an agent (works with a Claude subscription). See [The deep agent](deep-agent.md). |
-| Home Assistant | Find, read and control devices; HA scripts that return data. |
+| Home Assistant | Find, read and control devices; HA scripts that return data; `calendar_add` (events in the calendar you set, only there). |
 | Notifications | Light ring, announcements, pushes, quiet hours; triggered from HA. |
 | House map | The live map of your home, the front page of the app. With a robot vacuum in the plan (`ROBOT`) it adds `vacuum_clean` (rooms as people name them, matched on the floor whose map is loaded) and `vacuum_dock` (wash mops, pause, go home). |
 | Custom endpoints | Webhooks for any service (Twilio, WhatsApp Cloud API, shortcuts). See [Channels](channels.md). |
@@ -17,6 +17,9 @@ The core of Ten druhý only routes requests, runs agents and keeps records. Ever
 | Reminders | Reminders and repeating tasks for every channel. |
 | Speech (Hlas) | Text-to-speech and speech-to-text through a Hlas server. |
 | Web search | `web_search` (an answer from the web with sources: Gemini with Google Search, Brave or SearXNG) and `web_fetch` (one page as text; addresses inside your network refused unless allowed). |
+| Homelab | Fixed read-only checks (web, ports, disk, Docker, Home Assistant states) every few minutes; `homelab_status`; WhatsApp alerts when something breaks or comes back. |
+| Packages | Shipping e-mails (through any mail tool) → a list of packages (`packages_list`), expected deliveries in a calendar, a WhatsApp message when one is ready for pickup. |
+| School lunch | The Strava.cz canteen menu (`school_lunch`): meals by day, what's ordered, allergens. |
 | Clock | The current date and time. |
 | Demo house, Demo model | For trying the app. |
 

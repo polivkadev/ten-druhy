@@ -36,6 +36,12 @@ export async function sendTo(a: App, s: WaSocket, config: Record<string, unknown
   const sent = await s.sendMessage(`${number}@s.whatsapp.net`, { text }) as { key?: { id?: string } } | undefined;
   return { number, msgId: sent?.key?.id ?? null };
 }
+/** Message a person from another module (alerts, packages): throws when WhatsApp isn't on or connected */
+export async function messagePerson(to: string, text: string) {
+  if (!app || !sock || status !== "connected") throw new Error("WhatsApp isn't connected");
+  return sendTo(app, sock, app.registry.config(app.registry.get("whatsapp")!), to, text);
+}
+export const whatsappReady = () => !!(app && sock && status === "connected" && app.settings.enabledModules().includes("whatsapp"));
 export async function askPerson(a: App, s: WaSocket, config: Record<string, unknown>, to: string, text: string, from = "Claude Code") {
   const id = crypto.randomUUID().slice(0, 8);
   const body = `❓ ${from}: ${text}\n\n(Odpověz na tuhle zprávu, předám to.)`;
