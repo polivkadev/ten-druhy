@@ -13,7 +13,7 @@ export interface Check {
   host?: string; port?: number;                                 // tcp
   path?: string; maxPercent?: number;                           // disk (on this server)
   containers?: string[];                                        // docker (on this server)
-  entity?: string; ok?: string[];                               // ha: entity state must be one of ok
+  entity?: string; ok?: string[]; maxAgeHours?: number;          // ha: state one of ok, or (a timestamp) not older than maxAgeHours
 }
 export interface Result { name: string; ok: boolean; detail: string; at: string }
 
@@ -69,6 +69,12 @@ export async function runCheck(c: Check): Promise<Result> {
       if (!m) return res(false, "Home Assistant module isn't loaded");
       const { haClient } = await import("./home-assistant.ts");
       const st = await haClient(app!.registry.config(m)).state(c.entity!);
+      if (c.maxAgeHours) {
+        const t = Date.parse(st.state);
+        if (isNaN(t)) return res(false, `${c.entity} = ${st.state} (not a time)`);
+        const hours = (Date.now() - t) / 3600e3;
+        return res(hours <= c.maxAgeHours, `${Math.round(hours)} h ago (limit ${c.maxAgeHours} h)`);
+      }
       const ok = c.ok?.length ? c.ok.includes(st.state) : !["unavailable", "unknown", "off", "problem"].includes(st.state);
       return res(ok, `${c.entity} = ${st.state}`);
     }
@@ -108,7 +114,7 @@ const homelab: Module = {
   category: "tools",
   help: "Fixed, read-only checks of your servers and services: web addresses, open ports, disk space and Docker containers on this server, Home Assistant states (e.g. backups). They run every few minutes; \"běží všechno?\" answers from them, and when something fails twice in a row (or comes back) the people in alertTo get a WhatsApp message. It can't tell you when this server itself is down: for that you need a watchdog somewhere else.",
   settings: {
-    checks: { label: "Checks", type: "json", default: [], help: "[{\"name\": \"Home Assistant\", \"type\": \"http\", \"url\": \"http://ha:8123\"}, {\"name\": \"NAS\", \"type\": \"tcp\", \"host\": \"nas\", \"port\": 22}, {\"name\": \"Disk /\", \"type\": \"disk\", \"path\": \"/\", \"maxPercent\": 90}, {\"name\": \"Containers\", \"type\": \"docker\", \"containers\": [\"jellyfin\"]}, {\"name\": \"Backup\", \"type\": \"ha\", \"entity\": \"sensor.backup_state\", \"ok\": [\"idle\"]}]" },
+    checks: { label: "Checks", type: "json", default: [], help: "[{\"name\": \"Home Assistant\", \"type\": \"http\", \"url\": \"http://ha:8123\"}, {\"name\": \"NAS\", \"type\": \"tcp\", \"host\": \"nas\", \"port\": 22}, {\"name\": \"Disk /\", \"type\": \"disk\", \"path\": \"/\", \"maxPercent\": 90}, {\"name\": \"Containers\", \"type\": \"docker\", \"containers\": [\"jellyfin\"]}, {\"name\": \"Backup\", \"type\": \"ha\", \"entity\": \"sensor.backup_last_successful_automatic_backup\", \"maxAgeHours\": 30}]" },
     intervalMinutes: { label: "Check every … minutes", type: "number", default: 5 },
     failAfter: { label: "Alert after … failures in a row", type: "number", default: 2 },
     alertTo: { label: "Who gets alerts on WhatsApp (user ids)", type: "json", default: [] },
