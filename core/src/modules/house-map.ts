@@ -174,7 +174,8 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   const evening = hour >= Number(config.eveningFrom ?? 17);
   const on = new Set(app!.settings.enabledModules());
   // events: what's still ahead today; in the evening also tomorrow
-  const events = agenda.filter((e) => e.kind === "events" && ((evDay(e) === today && (e.allDay || Date.parse(e.end) > now.getTime())) || (evening && evDay(e) === tomorrow)))
+  // package entries in the calendar have their own section below
+  const events = agenda.filter((e) => e.kind === "events" && !e.summary.startsWith("📦") && ((evDay(e) === today && (e.allDay || Date.parse(e.end) > now.getTime())) || (evening && evDay(e) === tomorrow)))
     .map((e) => ({ title: e.summary, day: evDay(e) === today ? "today" : "tomorrow", time: e.allDay ? null : new Date(e.start).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), allDay: e.allDay }));
   // packages: waiting for pickup, or arriving today or tomorrow, or on the way
   let packages: any[] = [];
@@ -207,7 +208,7 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
     .map((r: any) => ({ time: new Date(r.at).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), text: r.text }));
   // coming up: birthdays this week, holidays and school breaks within two weeks
   const soon = agenda.filter((e) => (e.kind === "birthdays" && evDay(e) <= plusDays(7)) || ((e.kind === "holidays" || e.kind === "school") && evDay(e) <= plusDays(14)))
-    .map((e) => ({ title: e.summary, kind: e.kind, day: evDay(e) }));
+    .map((e) => ({ title: e.summary, kind: e.kind, day: evDay(e), inDays: Math.round((Date.parse(`${evDay(e)}T12:00:00`) - Date.parse(`${today}T12:00:00`)) / 864e5) }));
   // homelab problems, for admins only
   let broken: any[] = [];
   if (isAdmin && on.has("homelab")) broken = (app!.store("homelab").get<{ results: any[] }>("state", "last")?.results ?? []).filter((r) => !r.ok).map((r) => ({ name: r.name, detail: r.detail }));
@@ -228,7 +229,7 @@ async function summarize(facts: Record<string, unknown>, evening: boolean): Prom
   try {
     const r = await p.provider.chat({ model: agent!.model, tools: [], maxTokens: 160, temperature: 0.4, signal: AbortSignal.timeout(15_000),
       system: "You write the one-line note on the family's house map. Czech, warm and dry, one or two short sentences, at most 30 words. Only what's useful now: the next event, a package to pick up, lunch, what's waiting. Use each package's status exactly: only \"ČEKÁ NA VYZVEDNUTÍ\" means it can be picked up; \"na cestě\" means it hasn't arrived. Never invent anything; if nothing matters, say the day is calm.",
-      messages: [{ role: "user", content: `${evening ? "It's evening: mention tomorrow." : "It's daytime: focus on today."}\nFacts: ${JSON.stringify(forAll)}` }] }, p.config);
+      messages: [{ role: "user", content: `Today is ${new Date().toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}; tomorrow is ${new Date(Date.now() + 864e5).toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}. ${evening ? "It's evening: mention tomorrow's events if there are any." : "It's daytime: focus on today."} Items in "soon" are inDays days away: only inDays 1 is tomorrow, and mention them only if inDays is 0 or 1.\nFacts: ${JSON.stringify(forAll)}` }] }, p.config);
     const text = String(r.text ?? "").trim();
     if (text) summaryCache = { key, text, at: Date.now() };
     return text || null;

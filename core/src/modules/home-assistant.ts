@@ -20,6 +20,7 @@ export class HaClient {
   }
 
   states(): Promise<HaState[]> { return this.req("GET", "/api/states"); }
+  req2(path: string) { return this.req("GET", path); }
   state(id: string): Promise<HaState> { return this.req("GET", `/api/states/${encodeURIComponent(id)}`); }
   call(domain: string, service: string, data: Record<string, unknown>) { return this.req("POST", `/api/services/${domain}/${service}`, data); }
   /** A service that returns data (scripts with a response, weather.get_forecasts, calendar.get_events) */
@@ -93,6 +94,32 @@ export async function addCalendarEvent(config: Record<string, unknown>, e: { tit
   if (e.location) data.location = e.location;
   await haClient(config).call("calendar", "create_event", data);
   return { added: true, calendar: cal, title: e.title, start: e.start, allDay };
+}
+
+/** One call over Home Assistant's WebSocket API (for commands REST doesn't have, like deleting a calendar event) */
+export function haWsCall(config: Record<string, unknown>, msg: Record<string, unknown>): Promise<any> {
+  const url = String(config.url ?? "").replace(/^http/, "ws").replace(/\/$/, "") + "/api/websocket";
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const t = setTimeout(() => { ws.close(); reject(new Error("Home Assistant didn't answer")); }, 15_000);
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(String(ev.data));
+      if (m.type === "auth_required") ws.send(JSON.stringify({ type: "auth", access_token: config.token }));
+      else if (m.type === "auth_invalid") { clearTimeout(t); ws.close(); reject(new Error("Home Assistant token rejected")); }
+      else if (m.type === "auth_ok") ws.send(JSON.stringify({ id: 1, ...msg }));
+      else if (m.id === 1) { clearTimeout(t); ws.close(); m.success ? resolve(m.result) : reject(new Error(m.error?.message ?? "failed")); }
+    };
+    ws.onerror = () => { clearTimeout(t); reject(new Error("can't reach Home Assistant")); };
+  });
+}
+
+/** Delete events on one day whose title starts with the given text; returns how many */
+export async function deleteCalendarEvents(config: Record<string, unknown>, calendar: string, day: string, titleStart: string) {
+  const next = new Date(`${day}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
+  const evs = await haClient(config).req2(`/api/calendars/${calendar}?start=${day}T00:00:00&end=${next.toISOString().slice(0, 10)}T00:00:00`) as any[];
+  let n = 0;
+  for (const e of evs ?? []) if (String(e.summary ?? "").startsWith(titleStart) && e.uid) { await haWsCall(config, { type: "calendar/event/delete", entity_id: calendar, uid: e.uid }); n++; }
+  return n;
 }
 
 const clients = new Map<string, HaClient>();

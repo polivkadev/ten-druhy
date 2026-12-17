@@ -9,7 +9,7 @@ export interface Package {
   key: string; shop?: string; what?: string; carrier?: string; tracking?: string;
   status: "ordered" | "shipped" | "out_for_delivery" | "ready_for_pickup" | "delivered" | "unknown";
   expected?: string; pickupPlace?: string; pickupUntil?: string; updated: string; source?: string;
-  calendarDay?: string; pickupNotified?: boolean; pickedUpByHand?: boolean;
+  calendarDay?: string; calendar?: string; calendarTitle?: string; calendarRemoved?: boolean; pickupNotified?: boolean; pickedUpByHand?: boolean;
 }
 
 let app: App | null = null;
@@ -127,7 +127,7 @@ export function merge(stored: Package[], found: Omit<Package, "key" | "updated">
     if (dup) { Object.assign(dup, clean, { status: clean.status ?? dup.status }); continue; } // the model listed it twice
     const prev = stored.find((p) => samePackage(p, clean));
     out.push({ ...prev, ...clean, key: keyOf({ ...prev, ...clean }), status: (clean.status as Package["status"]) ?? prev?.status ?? "unknown", updated: now,
-      calendarDay: prev?.calendarDay, pickupNotified: prev?.pickupNotified } as Package);
+      calendarDay: prev?.calendarDay, calendar: prev?.calendar, calendarTitle: prev?.calendarTitle, calendarRemoved: prev?.calendarRemoved, pickupNotified: prev?.pickupNotified } as Package);
   }
   for (const p of stored) if (p.status === "delivered" && !out.some((o) => samePackage(o, p)) && Date.now() - Date.parse(p.updated) < 14 * 86400e3) out.push(p);
   for (const p of out) if (done.some((d) => samePackage(p, d))) { p.status = "delivered"; p.pickedUpByHand = true; }
@@ -159,7 +159,20 @@ export function markPickedUp(match: { key?: string; tracking?: string; shop?: st
   }
   store().replace("done", marks.slice(-200).map((d, i) => [`${d.at}-${i}`, d]));
   save(list);
+  if (!undo) removeDoneFromCalendar(list).then(() => save(list)).catch(() => {});
   return hits.map(view);
+}
+
+/** A package that's picked up or delivered doesn't need its calendar entry anymore */
+async function removeDoneFromCalendar(list: Package[]) {
+  const haMod = app!.registry.get("home-assistant");
+  if (!haMod) return;
+  const { deleteCalendarEvents } = await import("./home-assistant.ts");
+  for (const p of list) {
+    if (!p.calendarDay || p.calendarRemoved || !(p.status === "delivered" || p.pickedUpByHand)) continue;
+    try { await deleteCalendarEvents(app!.registry.config(haMod), p.calendar || String(app!.registry.config(haMod).defaultCalendar || ""), p.calendarDay, p.calendarTitle || `📦 ${p.shop ?? ""}`); p.calendarRemoved = true; }
+    catch (e) { console.error("packages calendar cleanup:", (e as Error).message); }
+  }
 }
 
 let running: Promise<Package[]> | null = null;
@@ -195,10 +208,11 @@ async function doRefresh(lang: string) {
       try {
         await addCalendarEvent({ ...app!.registry.config(haMod), writableCalendars: [calendar] }, { calendar, title: title(p, !!c.calendarDetails) + (p.calendarDay ? " (nový termín)" : ""), start: p.expected,
           description: [c.calendarDetails && p.what, p.tracking && `Číslo: ${p.tracking}`, p.pickupPlace && `Výdejna: ${p.pickupPlace}`, p.pickupUntil && `Vyzvednout do: ${p.pickupUntil}`].filter(Boolean).join("\n") });
-        p.calendarDay = p.expected;
+        p.calendarDay = p.expected; p.calendar = calendar; p.calendarTitle = title(p, !!c.calendarDetails); p.calendarRemoved = false;
       } catch (e) { console.error("packages calendar:", (e as Error).message); }
     }
   }
+  await removeDoneFromCalendar(list);
   // ready for pickup: tell the people in notifyTo once
   const to = (c.notifyTo ?? []) as string[];
   if (to.length) {
