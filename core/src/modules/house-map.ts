@@ -180,7 +180,7 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   let packages: any[] = [];
   if (on.has("packages")) {
     const { currentPackages } = await import("./packages.ts");
-    packages = currentPackages().map((p) => ({ shop: p.shop, what: p.what, carrier: p.carrier, status: p.status, place: p.pickupPlace, until: p.pickupUntil,
+    packages = currentPackages().map((p) => ({ key: p.key, shop: p.shop, what: p.what, carrier: p.carrier, status: p.status, place: p.status === "ready_for_pickup" ? p.pickupPlace : undefined, until: p.pickupUntil,
       when: p.expected === today ? "today" : p.expected === tomorrow ? "tomorrow" : p.expected ?? null }))
       .sort((a, b) => (a.status === "ready_for_pickup" ? 0 : a.when === "today" ? 1 : a.when === "tomorrow" ? 2 : 3) - (b.status === "ready_for_pickup" ? 0 : b.when === "today" ? 1 : b.when === "tomorrow" ? 2 : 3));
   }
@@ -202,7 +202,8 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   // what's waiting (notifications) and today's reminders
   const kinds = new Map<string, any>(((app!.registry.get("notifications") ? app!.registry.config(app!.registry.get("notifications")!).kinds : []) as any[] ?? []).map((k) => [k.id, k]));
   const notices = (on.has("notifications") ? app!.settings.get("notifications.active", [] as any[]) : []).map((a: any) => ({ name: kinds.get(a.kind)?.name ?? a.kind, message: a.message, color: kinds.get(a.kind)?.color ?? null }));
-  const reminders = (on.has("reminders") ? app!.settings.get("reminders", [] as any[]) : []).filter((r: any) => localDay(new Date(r.at)) === today && Date.parse(r.at) > now.getTime())
+  // reminders people set ("remind me at 7"), not agent tasks (their text is instructions for an agent)
+  const reminders = (on.has("reminders") ? app!.settings.get("reminders", [] as any[]) : []).filter((r: any) => r.kind !== "task" && localDay(new Date(r.at)) === today && Date.parse(r.at) > now.getTime())
     .map((r: any) => ({ time: new Date(r.at).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), text: r.text }));
   // coming up: birthdays this week, holidays and school breaks within two weeks
   const soon = agenda.filter((e) => (e.kind === "birthdays" && evDay(e) <= plusDays(7)) || ((e.kind === "holidays" || e.kind === "school") && evDay(e) <= plusDays(14)))
@@ -216,7 +217,9 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
 
 /** One or two sentences about the day from the announcer's model, called directly (no turn in Activity); cached until the facts change */
 async function summarize(facts: Record<string, unknown>, evening: boolean): Promise<string | null> {
-  const { broken: _b, ...forAll } = facts as any;
+  const { broken: _b, ...rest } = facts as any;
+  const STATUS: Record<string, string> = { ordered: "objednáno", shipped: "na cestě", out_for_delivery: "doručuje se dnes", ready_for_pickup: "ČEKÁ NA VYZVEDNUTÍ", unknown: "neznámo" };
+  const forAll = { ...rest, packages: (rest.packages ?? []).map(({ key: _k, ...p }: any) => ({ ...p, status: STATUS[p.status] ?? p.status })) };
   const key = JSON.stringify({ ...forAll, evening });
   if (summaryCache && summaryCache.key === key && Date.now() - summaryCache.at < 3 * 3600e3) return summaryCache.text;
   const agent = app!.settings.agent("announcer") ?? app!.settings.agents()[0];
@@ -224,7 +227,7 @@ async function summarize(facts: Record<string, unknown>, evening: boolean): Prom
   if (!p) return null;
   try {
     const r = await p.provider.chat({ model: agent!.model, tools: [], maxTokens: 160, temperature: 0.4, signal: AbortSignal.timeout(15_000),
-      system: "You write the one-line note on the family's house map. Czech, warm and dry, one or two short sentences, at most 30 words. Only what's useful now: the next event, a package to pick up, lunch, what's waiting. Never invent anything; if nothing matters, say the day is calm.",
+      system: "You write the one-line note on the family's house map. Czech, warm and dry, one or two short sentences, at most 30 words. Only what's useful now: the next event, a package to pick up, lunch, what's waiting. Use each package's status exactly: only \"ČEKÁ NA VYZVEDNUTÍ\" means it can be picked up; \"na cestě\" means it hasn't arrived. Never invent anything; if nothing matters, say the day is calm.",
       messages: [{ role: "user", content: `${evening ? "It's evening: mention tomorrow." : "It's daytime: focus on today."}\nFacts: ${JSON.stringify(forAll)}` }] }, p.config);
     const text = String(r.text ?? "").trim();
     if (text) summaryCache = { key, text, at: Date.now() };
@@ -307,6 +310,12 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
   if (base && url.pathname === base) return Response.redirect(new URL(base + "/" + url.search, url).toString(), 302);
   const path = url.pathname.slice(base.length).replace(/^\/+/, "");
   if (path === "ws") return server.upgrade(req, { data: { app: houseMap } }) ? undefined : new Response("upgrade failed", { status: 400 });
+  if (path === "api/package-picked-up" && req.method === "POST") {
+    if (!canControl(req, config)) return json({ error: "Na tohle nemáš oprávnění." }, 403);
+    const b = await req.json().catch(() => ({})) as { key?: string };
+    try { const { markPickedUp } = await import("./packages.ts"); markPickedUp({ key: b.key }); summaryCache = null; return json({ ok: true }); }
+    catch (e) { return json({ error: (e as Error).message }, 404); }
+  }
   if (path === "api/today") {
     const proxied = !!process.env.TD_PROXY_SECRET && req.headers.get("x-td-proxy") === process.env.TD_PROXY_SECRET;
     const isAdmin = proxied && String(req.headers.get("remote-groups") ?? "").split(",").map((g) => g.trim()).includes("admins");

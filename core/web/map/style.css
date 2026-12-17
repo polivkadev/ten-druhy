@@ -428,3 +428,4 @@ body.has-menu .top { padding-left: 52px; padding-right: 52px; }
 .row-sub { font-size: 13.5px; color: var(--ink-soft); margin: -4px 0 4px; padding-left: 2px; }
 .row .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 0; }
 .side-cal { max-height: 58vh; overflow-y: auto; }
+.link-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--accent, var(--ink)); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

@@ -467,7 +467,7 @@ function todayHtml(t) {
   html += sec("Čeká", t.notices.map((n) => row(`<i class="dot" style="background:rgb(${(n.color ?? [128, 128, 128]).join(",")})"></i>${esc(n.name)}`, "", n.message ? `<div class="row-sub">${esc(n.message)}</div>` : "")));
   html += sec("Balíky", t.packages.map((p) => row(`📦 ${esc(p.shop ?? "Balík")}`,
     p.status === "ready_for_pickup" ? `k vyzvednutí${p.until ? ` do ${esc(dayWord(p.until))}` : ""}` : p.when ? `${esc(dayWord(p.when))}` : "na cestě",
-    p.status === "ready_for_pickup" && p.place ? `<div class="row-sub">📍 ${esc(p.place)}</div>` : "")));
+    `<div class="row-sub">${p.status === "ready_for_pickup" && p.place ? `📍 ${esc(p.place)} · ` : ""}<button type="button" class="link-btn" data-picked="${esc(p.key)}">Už ho máme</button></div>`)));
   if (t.lunch) html += sec(`Oběd ve škole${t.lunch.who ? ` (${esc(t.lunch.who)})` : ""}${t.lunch.day !== "today" ? `, ${esc(dayWord(t.lunch.day))}` : ""}`, t.lunch.meals.map((m) => row(esc(m.name), m.ordered ? "objednáno" : esc(m.type))));
   html += sec("Připomínky", t.reminders.map((r) => row(esc(r.text), esc(r.time))));
   html += sec("Brzy", t.soon.map((e) => row(`${e.kind === "birthdays" ? "🎂 " : e.kind === "school" ? "🎒 " : "✦ "}${esc(e.title)}`, inDays(e.day))));
@@ -693,6 +693,14 @@ function agendaHtml() {
   return html;
 }
 $("#status").addEventListener("click", (e) => { if (e.target.closest("#cal-open")) openAgenda(); });
+// "Už ho máme": mark a package picked up, from the today panel (side box or sheet)
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest?.("[data-picked]");
+  if (!b) return;
+  b.disabled = true; b.textContent = "…";
+  const r = await fetch(BASE + "/api/package-picked-up", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: b.dataset.picked }) }).catch(() => null);
+  if (r?.ok) { toast("Balík odškrtnutý ✓"); loadToday(); } else { b.disabled = false; b.textContent = "Už ho máme"; toast(r?.status === 403 ? "Na tohle nemáš oprávnění." : "Nepovedlo se."); }
+});
 calFab(null);
 
 function renderPeople() {
