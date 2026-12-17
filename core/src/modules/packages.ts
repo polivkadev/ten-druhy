@@ -137,7 +137,7 @@ async function doRefresh(lang: string) {
   // nothing new in the mailbox since the last good reading: keep the list, skip the model
   if (uids && uids === app!.settings.get("packages.lastUids", "") && all().length) {
     console.log(`[packages] no new mails (${t1 - t0} ms)`);
-    lastRun = Date.now();
+    lastRun = Date.now(); app!.settings.set("packages.lastRun", new Date(lastRun).toISOString());
     return all();
   }
   const found = await extract(c, texts);
@@ -170,7 +170,7 @@ async function doRefresh(lang: string) {
       if (sent) p.pickupNotified = true;
     }
   }
-  save(list); lastRun = Date.now();
+  save(list); lastRun = Date.now(); app!.settings.set("packages.lastRun", new Date(lastRun).toISOString());
   return list;
 }
 
@@ -220,7 +220,7 @@ const packages: Module = {
   ],
   routes: [
     { method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all().map((p) => ({ ...p, past: isPast(p) }))) },
-    { method: "GET", path: "/info", auth: "admin", handle: () => Response.json({ lastRun: lastRun ? new Date(lastRun).toISOString() : null, checking: !!running }) },
+    { method: "GET", path: "/info", auth: "admin", handle: () => Response.json({ lastRun: lastRun ? new Date(lastRun).toISOString() : app!.settings.get("packages.lastRun", null), checking: !!running }) },
     // start a check now; it runs in the background (reading the mail can take a minute or two)
     { method: "POST", path: "/check", auth: "admin", handle: () => { refresh(app!.settings.lang()).catch((e) => console.error("packages:", (e as Error).message)); return Response.json({ started: true }); } },
   ],
