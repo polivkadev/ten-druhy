@@ -9,12 +9,17 @@ let app: App;
 beforeEach(async () => { app = await createApp({ db: ":memory:", demo: true, plugins: "/nonexistent" }); });
 afterEach(() => app.db.close());
 
-test("packages: merged by tracking number, keeping what was already done", () => {
+test("packages: each reading replaces the list; matches keep what was already done, duplicates fold", () => {
   const a = merge([], [{ shop: "Alza", what: "kabel", carrier: "Alzabox", tracking: "AB 123", status: "shipped", expected: "2026-12-18" }], "2026-12-16T10:00:00Z");
   a[0].calendarDay = "2026-12-18";
-  const b = merge(a, [{ tracking: "AB123", status: "ready_for_pickup", pickupPlace: "Alzabox Hlavní", expected: "" } as any], "2026-12-17T10:00:00Z");
+  const b = merge(a, [{ shop: "Alza", tracking: "AB123", status: "ready_for_pickup", pickupPlace: "Alzabox Hlavní", expected: "2026-12-18" } as any], "2026-12-17T10:00:00Z");
   expect(b).toHaveLength(1);
-  expect(b[0]).toMatchObject({ shop: "Alza", status: "ready_for_pickup", pickupPlace: "Alzabox Hlavní", expected: "2026-12-18", calendarDay: "2026-12-18" });
+  expect(b[0]).toMatchObject({ shop: "Alza", status: "ready_for_pickup", pickupPlace: "Alzabox Hlavní", calendarDay: "2026-12-18" });
+  // no tracking number: the same shop with overlapping contents is the same package, even described differently
+  const c = merge([{ key: "x", shop: "bonprix", what: "mikinové šaty, kabát", status: "shipped", updated: "", pickupNotified: true }],
+    [{ shop: "bonprix", what: "Mikinové šaty oversize, prošívaný kabát", status: "shipped" }, { shop: "bonprix", what: "mikinové šaty", status: "shipped" }] as any);
+  expect(c).toHaveLength(1);
+  expect(c[0].pickupNotified).toBe(true);
 });
 
 test("school lunch: Strava.cz tables become days with meals", () => {

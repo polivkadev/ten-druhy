@@ -56,6 +56,7 @@ async function mails(c: Record<string, unknown>, lang: string) {
   const keep = Object.keys(memo).slice(-400);
   app!.settings.set("packages.mailCache", Object.fromEntries(keep.map((k) => [k, memo[k]])));
   const out = picked.map((m, i) => `--- mail ${m.uid ?? ""}\nFrom: ${m.from ?? ""}\nDate: ${m.date ?? ""}\nSubject: ${m.subject ?? ""}\n${bodies[i] || ""}`);
+  (out as any).uids = picked.map((m) => String(m.uid ?? "")).sort().join(",");
   return out;
 }
 
@@ -68,7 +69,7 @@ async function extract(c: Record<string, unknown>, texts: string[]): Promise<Omi
   const base = String(gc.baseUrl || "https://generativelanguage.googleapis.com/v1beta");
   const prompt = `These are shopping and shipping e-mails. List every package that is on its way or waiting, merging e-mails about the same package (same tracking or order number). Today is ${new Date().toISOString().slice(0, 10)}. For each: shop, what (a few words), carrier (e.g. Zásilkovna, PPL, DPD, Balíkovna, Česká pošta, GLS, Alzabox), tracking (number or order number), status (ordered, shipped, out_for_delivery, ready_for_pickup, delivered; use delivered when a later e-mail says it was delivered or picked up), expected (YYYY-MM-DD of the expected delivery or pickup day if the mails say it, else empty), pickupPlace, pickupUntil (YYYY-MM-DD). Leave out newsletters, invoices for services and anything that isn't a physical package. Answer only with JSON: {"packages": [...]}\n\n${texts.join("\n\n")}`;
   const r = await fetch(`${base}/models/${String(c.model || "gemini-3.5-flash")}:generateContent`, {
-    method: "POST", headers: { "x-goog-api-key": String(gc.apiKey), "content-type": "application/json" }, signal: AbortSignal.timeout(60_000),
+    method: "POST", headers: { "x-goog-api-key": String(gc.apiKey), "content-type": "application/json" }, signal: AbortSignal.timeout(Number(c.modelTimeoutSeconds ?? 120) * 1000),
     body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
   });
   if (!r.ok) throw new Error(`Gemini: HTTP ${r.status}`);
@@ -80,17 +81,34 @@ async function extract(c: Record<string, unknown>, texts: string[]): Promise<Omi
 const keyOf = (p: Partial<Package>) => (p.tracking || `${p.shop ?? ""}|${p.what ?? ""}`).toLowerCase().replace(/\s+/g, "");
 
 /** Merge new findings into the stored list; returns the stored list */
+const words = (t?: string) => new Set(String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 4));
+/** Is this the same package as before? Same tracking number, or the same shop with overlapping contents */
+export function samePackage(a: Partial<Package>, b: Partial<Package>) {
+  const ta = (a.tracking ?? "").replace(/\s+/g, "").toLowerCase(), tb = (b.tracking ?? "").replace(/\s+/g, "").toLowerCase();
+  if (ta && tb) return ta === tb;
+  if ((a.shop ?? "").toLowerCase() !== (b.shop ?? "").toLowerCase()) return false;
+  const wa = words(a.what), wb = words(b.what);
+  return [...wa].some((w) => wb.has(w)) || (!wa.size && !wb.size);
+}
+
+/**
+ * The latest reading of the mails is the truth for the look-back window: it replaces the list. A package that
+ * matches one from before keeps what was already done for it (calendar entry, pickup message), so nothing is
+ * entered or announced twice. Delivered ones from before stay for two weeks.
+ */
 export function merge(stored: Package[], found: Omit<Package, "key" | "updated">[], now = new Date().toISOString()): Package[] {
-  const byKey = new Map(stored.map((p) => [p.key, p]));
+  const out: Package[] = [];
   for (const f of found) {
-    const key = keyOf(f);
-    if (!key || key === "|") continue;
-    const prev = byKey.get(key);
-    byKey.set(key, { ...prev, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== "" && v != null)), key, status: (f.status as Package["status"]) || prev?.status || "unknown", updated: now,
+    const clean = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== "" && v != null)) as Partial<Package>;
+    if (!clean.tracking && !clean.shop) continue;
+    const dup = out.find((p) => samePackage(p, clean));
+    if (dup) { Object.assign(dup, clean, { status: clean.status ?? dup.status }); continue; } // the model listed it twice
+    const prev = stored.find((p) => samePackage(p, clean));
+    out.push({ ...prev, ...clean, key: keyOf({ ...prev, ...clean }), status: (clean.status as Package["status"]) ?? prev?.status ?? "unknown", updated: now,
       calendarDay: prev?.calendarDay, pickupNotified: prev?.pickupNotified } as Package);
   }
-  // delivered ones are kept for two weeks
-  return [...byKey.values()].filter((p) => p.status !== "delivered" || Date.now() - Date.parse(p.updated) < 14 * 86400e3);
+  for (const p of stored) if (p.status === "delivered" && !out.some((o) => samePackage(o, p)) && Date.now() - Date.parse(p.updated) < 14 * 86400e3) out.push(p);
+  return out;
 }
 
 /** The calendar shows the shop and carrier; what's inside only if the setting says so (presents!) */
@@ -115,9 +133,17 @@ async function doRefresh(lang: string) {
   const t0 = Date.now();
   const texts = await mails(c, lang);
   const t1 = Date.now();
+  const uids = (texts as any).uids as string;
+  // nothing new in the mailbox since the last good reading: keep the list, skip the model
+  if (uids && uids === app!.settings.get("packages.lastUids", "") && all().length) {
+    console.log(`[packages] no new mails (${t1 - t0} ms)`);
+    lastRun = Date.now();
+    return all();
+  }
   const found = await extract(c, texts);
   console.log(`[packages] ${texts.length} mails in ${t1 - t0} ms, read by the model in ${Date.now() - t1} ms`);
   const list = merge(all(), found);
+  app!.settings.set("packages.lastUids", uids);
   // calendar: one all-day event per expected day
   const haMod = app!.registry.get("home-assistant");
   const calendar = String(c.calendar || (haMod ? app!.registry.config(haMod).defaultCalendar : "") || "");
@@ -163,6 +189,7 @@ const packages: Module = {
     lookbackDays: { label: "Look back … days", type: "number", default: 14 },
     maxMails: { label: "Read at most … e-mails per check", type: "number", default: 25 },
     model: { label: "Gemini model that reads them", type: "string", default: "gemini-3.5-flash" },
+    modelTimeoutSeconds: { label: "Time limit for reading them (seconds)", type: "number", default: 120 },
     addToCalendar: { label: "Put expected deliveries in a calendar", type: "boolean", default: false },
     calendarDetails: { label: "Say what's inside in the calendar", type: "boolean", default: false, help: "Off: the event says only the shop and carrier, so presents stay a surprise." },
     calendar: { label: "Calendar", type: "string", default: "", help: "Empty: the Home Assistant module's calendar for new events." },
