@@ -4,7 +4,7 @@ import { S, L, h, api, toast, guard, fmt, time, ago, field, pageHead, seg, sw, e
 import { pageAgents, pageRules, pagePersonas } from "/admin/pages-brain.js";
 import { pageTools, pageReminders } from "/admin/pages-abilities.js";
 import { pageChannels, pageWhatsapp, pageHooks } from "/admin/pages-connect.js";
-import { pageNotifications, pageHouse } from "/admin/pages-house.js";
+import { pageNotifications, pageHouse, pagePackages } from "/admin/pages-house.js";
 
 const $app = document.getElementById("app");
 // Leftover English strings from modules and the server get the Czech dictionary
@@ -27,7 +27,7 @@ const NAV = () => [
   { group: L("Brain", "Mozek"), items: [["agents", L("Agents", "Agenti")], ["rules", L("Who answers", "Kdo odpovídá")], ["personas", L("Personality", "Osobnost")]] },
   { group: L("Abilities", "Schopnosti"), items: [["tools", L("Tools", "Nástroje")], ["reminders", L("Reminders", "Připomínky")]] },
   { group: L("Connections", "Spojení"), items: [["channels", L("Channels", "Kanály")], ["whatsapp", "WhatsApp", "sub"], ["hooks", L("Webhooks", "Webhooky"), "sub"]] },
-  { group: L("House", "Dům"), items: [["notifications", L("Notifications", "Upozornění")], ["house", L("House plan", "Plán domu")]] },
+  { group: L("House", "Dům"), items: [["notifications", L("Notifications", "Upozornění")], ["packages", L("Packages", "Balíky")], ["house", L("House plan", "Plán domu")]] },
   { group: L("System", "Systém"), items: [["users", L("People and keys", "Lidé a klíče")], ["modules", L("Modules", "Moduly")], ["interface", L("Interface", "Rozhraní")], ["backup", L("Backup", "Záloha")], ["docs", L("Docs", "Dokumentace")]] },
 ];
 // old addresses keep working
@@ -410,7 +410,7 @@ async function pageDocs(_render, name) {
 
 // ---------- router ----------
 const ROUTES = { map: pageMap, home: pageHome, traces: traceDetail, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, reminders: pageReminders,
-  channels: pageChannels, whatsapp: pageWhatsapp, hooks: pageHooks, notifications: pageNotifications, house: pageHouse, users: pageUsers, modules: pageModules, interface: pageInterface, backup: pageBackup, docs: pageDocs };
+  channels: pageChannels, whatsapp: pageWhatsapp, hooks: pageHooks, notifications: pageNotifications, packages: pagePackages, house: pageHouse, users: pageUsers, modules: pageModules, interface: pageInterface, backup: pageBackup, docs: pageDocs };
 let proxyChecked = false, prefsLoaded = false;
 async function render() {
   if (!proxyChecked) {

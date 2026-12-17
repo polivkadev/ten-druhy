@@ -125,3 +125,30 @@ export async function pageHouse(render) {
             h("li", {}, h("code", {}, "PEOPLE, INFO, ROBOT"), L(" people, appliances, the robot vacuum", " lidé, spotřebiče, robotický vysavač")))))) ];
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ---------- Packages ----------
+const STATUS = () => ({ ordered: L("ordered", "objednáno"), shipped: L("on its way", "na cestě"), out_for_delivery: L("out for delivery", "doručuje se"), ready_for_pickup: L("ready for pickup", "čeká na vyzvednutí"), delivered: L("delivered", "doručeno"), unknown: L("unknown", "neznámo") });
+export async function pagePackages(render) {
+  const head = (actions) => pageHead(L("Packages", "Balíky"), L("Packages found in your e-mail: what's on its way, what's waiting for pickup and where. Checked every couple of hours; expected deliveries go into the calendar, and you get a message when one is ready for pickup.", "Balíky nalezené v e-mailech: co je na cestě, co čeká na vyzvednutí a kde. Kontroluje se každých pár hodin; očekávané doručení se zapíše do kalendáře a když balík čeká na vyzvednutí, přijde zpráva."), { actions });
+  const items = await api("GET", "/v1/m/packages/list").catch(() => null);
+  if (!items) return [head(), empty(L("The Packages module is off.", "Modul Balíky je vypnutý."), h("a", { href: "#modules", class: "button" }, L("Open Modules", "Otevřít Moduly")))];
+  const info = await api("GET", "/v1/m/packages/info").catch(() => ({}));
+  const st = STATUS();
+  const order = { ready_for_pickup: 0, out_for_delivery: 1, shipped: 2, ordered: 3, unknown: 4, delivered: 5 };
+  const current = items.filter((p) => !p.past).sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+  const past = items.filter((p) => p.past);
+  const day = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString(L("en-GB", "cs-CZ"), { weekday: "short", day: "numeric", month: "numeric" }) : "";
+  const row = (p) => h("div", { class: "pkgrow" },
+    h("span", { class: `pkgst ${p.status}` }, st[p.status] ?? p.status),
+    h("div", { class: "remwhat" },
+      h("b", {}, [p.shop, p.what].filter(Boolean).join(" · ") || L("Package", "Balík")),
+      h("span", { class: "hint" }, [p.carrier, p.tracking && `# ${p.tracking}`].filter(Boolean).join(" · ")),
+      p.pickupPlace ? h("span", { class: "small" }, `📍 ${p.pickupPlace}${p.pickupUntil ? ` · ${L("until", "do")} ${day(p.pickupUntil)}` : ""}`) : null),
+    h("span", { class: "pkgwhen" }, p.expected ? `${L("expected", "očekáváno")} ${day(p.expected)}` : ""));
+  const check = () => guard(async () => { await api("POST", "/v1/m/packages/check", {}); setTimeout(render, 90_000); }, L("Checking the mail; this takes a minute or two.", "Kontroluju poštu; trvá to minutu nebo dvě."));
+  return [head([h("button", { class: "primary", onclick: check }, info.checking ? L("Checking…", "Kontroluju…") : L("Check now", "Zkontrolovat teď"))]),
+    h("p", { class: "hint" }, info.lastRun ? `${L("Last checked", "Naposledy zkontrolováno")} ${new Date(info.lastRun).toLocaleString(L("en-GB", "cs-CZ"), { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : L("Not checked yet since the server started.", "Od startu serveru ještě nezkontrolováno.")),
+    current.length ? h("div", { class: "modlist" }, current.map(row)) : empty(L("Nothing on its way.", "Nic není na cestě.")),
+    past.length ? h("details", { class: "advanced" }, h("summary", {}, L(`Delivered or older (${past.length})`, `Doručené nebo starší (${past.length})`)), h("div", { class: "modlist" }, past.map(row))) : null,
+    h("p", { class: "hint" }, L("Which mailbox, what to search for, the calendar and who gets messages: ", "Kterou poštu, co hledat, kalendář a komu psát: "), h("a", { href: "#modules" }, L("Modules → Packages", "Moduly → Balíky")))];
+}

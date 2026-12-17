@@ -460,3 +460,13 @@ pre.log { font-size: 12px; max-height: 260px; overflow: auto; }
   .seg button { text-align: left; }
   .head .actions { width: 100%; }
 }
+
+/* packages */
+.pkgrow { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 16px; }
+.pkgrow + .pkgrow { border-top: 1px solid var(--rule); }
+.pkgst { font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--well); color: var(--ink-2); justify-self: start; }
+.pkgst.ready_for_pickup { background: color-mix(in srgb, var(--wait) 18%, transparent); color: var(--wait); }
+.pkgst.shipped, .pkgst.out_for_delivery { background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info); }
+.pkgst.delivered { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.pkgwhen { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+@media (max-width: 760px) { .pkgrow { grid-template-columns: minmax(0, 1fr); gap: 4px; } }

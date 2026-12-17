@@ -218,7 +218,12 @@ const packages: Module = {
         return done ? list : { stillChecking: true, note: "the mail check continues in the background; this is what was known before", packages: list };
       } },
   ],
-  routes: [{ method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all()) }],
+  routes: [
+    { method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all().map((p) => ({ ...p, past: isPast(p) }))) },
+    { method: "GET", path: "/info", auth: "admin", handle: () => Response.json({ lastRun: lastRun ? new Date(lastRun).toISOString() : null, checking: !!running }) },
+    // start a check now; it runs in the background (reading the mail can take a minute or two)
+    { method: "POST", path: "/check", auth: "admin", handle: () => { refresh(app!.settings.lang()).catch((e) => console.error("packages:", (e as Error).message)); return Response.json({ started: true }); } },
+  ],
 };
 
 export default packages;
