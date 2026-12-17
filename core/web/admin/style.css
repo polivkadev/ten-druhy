@@ -472,3 +472,4 @@ pre.log { font-size: 12px; max-height: 260px; overflow: auto; }
 @media (max-width: 760px) { .pkgrow { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 .pkgend { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 @media (max-width: 760px) { .pkgend { justify-content: flex-start; } }
+.pkgnote { grid-column: 2 / -1; margin-top: -6px; }

@@ -147,12 +147,13 @@ export async function pagePackages(render) {
       p.pickupPlace ? h("span", { class: "small" }, `📍 ${p.pickupPlace}${p.pickupUntil ? ` · ${L("until", "do")} ${day(p.pickupUntil)}` : ""}`) : null),
     h("div", { class: "pkgend" },
       h("span", { class: "pkgwhen" }, p.expected ? `${L("expected", "očekáváno")} ${day(p.expected)}` : ""),
-      !p.past ? h("button", { class: "small", onclick: () => mark(p, false) }, L("Picked up", "Vyzvednuto"))
-        : p.pickedUpByHand ? h("button", { class: "ghost small", onclick: () => mark(p, true) }, L("Undo", "Vrátit")) : null));
+      p.pickedUpByHand ? h("button", { class: "ghost small", onclick: () => mark(p, true) }, L("Undo", "Vrátit"))
+        : p.status !== "delivered" ? h("button", { class: "small", onclick: () => mark(p, false) }, L("Picked up", "Vyzvednuto")) : null),
+    p.past && !p.pickedUpByHand && p.status !== "delivered" ? h("span", { class: "hint pkgnote" }, L("assumed done: past its date with no news", "nejspíš vyřízeno: termín prošel a nic nepřišlo")) : null);
   const check = () => guard(async () => { await api("POST", "/v1/m/packages/check", {}); setTimeout(render, 90_000); }, L("Checking the mail; this takes a minute or two.", "Kontroluju poštu; trvá to minutu nebo dvě."));
   return [head([h("button", { class: "primary", onclick: check }, info.checking ? L("Checking…", "Kontroluju…") : L("Check now", "Zkontrolovat teď"))]),
     h("p", { class: "hint" }, info.lastRun ? `${L("Last checked", "Naposledy zkontrolováno")} ${new Date(info.lastRun).toLocaleString(L("en-GB", "cs-CZ"), { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : L("Not checked yet since the server started.", "Od startu serveru ještě nezkontrolováno.")),
     current.length ? h("div", { class: "modlist" }, current.map(row)) : empty(L("Nothing on its way.", "Nic není na cestě.")),
-    past.length ? h("details", { class: "advanced" }, h("summary", {}, L(`Delivered or older (${past.length})`, `Doručené nebo starší (${past.length})`)), h("div", { class: "modlist" }, past.map(row))) : null,
+    past.length ? h("details", { class: "advanced", open: past.some((p) => !p.pickedUpByHand && p.status !== "delivered") ? true : null }, h("summary", {}, L(`Delivered or older (${past.length})`, `Doručené nebo starší (${past.length})`)), h("div", { class: "modlist" }, past.map(row))) : null,
     h("p", { class: "hint" }, L("Which mailbox, what to search for, the calendar and who gets messages: ", "Kterou poštu, co hledat, kalendář a komu psát: "), h("a", { href: "#modules" }, L("Modules → Packages", "Moduly → Balíky")))];
 }
