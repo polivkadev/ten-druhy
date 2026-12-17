@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { STORE_SCHEMA } from "./store.ts";
 
 export type DB = Database;
 
@@ -27,6 +28,7 @@ export function openDb(path: string): DB {
   const db = new Database(path, { create: true });
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  db.exec(STORE_SCHEMA);
   // columns added after 0.1.0
   for (const col of ["callback TEXT", "context TEXT"]) { try { db.exec(`ALTER TABLE turns ADD COLUMN ${col}`); } catch { /* exists */ } }
   return db;

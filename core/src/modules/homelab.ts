@@ -98,6 +98,9 @@ export async function runAll(alert = true) {
     if (r.ok && before >= failAfter) changes.push(`✅ ${r.name} zase běží`);
   }
   last = results; lastRun = Date.now();
+  // remembered across restarts: a failure that started before a restart still alerts at the right time
+  app!.store("homelab").put("state", "fails", Object.fromEntries(fails));
+  app!.store("homelab").put("state", "last", { results, at: lastRun });
   if (alert && changes.length) {
     const to = ((c.alertTo ?? []) as string[]);
     const { messagePerson, whatsappReady } = await import("./whatsapp.ts");
@@ -121,6 +124,10 @@ const homelab: Module = {
   },
   init(a) {
     app = a;
+    const saved = a.store("homelab").get<Record<string, number>>("state", "fails");
+    if (saved) for (const [k, v] of Object.entries(saved)) fails.set(k, v);
+    const prev = a.store("homelab").get<{ results: Result[]; at: number }>("state", "last");
+    if (prev) { last = prev.results; lastRun = prev.at; }
     if (timer || process.env.NODE_ENV === "test") return;
     const tick = () => { if (a.settings.enabledModules().includes("homelab") && Date.now() - lastRun >= Number(cfg().intervalMinutes ?? 5) * 60e3 - 5000) runAll().catch((e) => console.error("homelab:", e)); };
     timer = setInterval(tick, 60_000); (timer as any).unref?.();

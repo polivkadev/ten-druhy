@@ -21,8 +21,15 @@ const digits = (jid: string) => jid.split("@")[0].split(":")[0].replace(/\D/g, "
 // next message while a question is open) is kept as the answer instead of starting a chat with the assistant.
 export interface Question { id: string; number: string; text: string; from: string; msgId: string | null; created: string; answer?: string; answered?: string }
 const QUESTION_TTL = 24 * 3600e3;
-const questions = (a: App) => a.settings.get("whatsapp.questions", [] as Question[]).filter((q) => Date.now() - Date.parse(q.created) < 7 * 86400e3);
-const saveQuestions = (a: App, qs: Question[]) => a.settings.set("whatsapp.questions", qs.slice(-100));
+// open and answered questions live in the module's store (SQLite rows); old ones from settings move over once
+const questions = (a: App) => {
+  const st = a.store("whatsapp");
+  const legacy = a.settings.get<Question[] | null>("whatsapp.questions", null);
+  if (legacy) { for (const q of legacy) st.put("questions", q.id, q); a.settings.set("whatsapp.questions", null); }
+  st.prune("questions", { olderThanDays: 7 });
+  return st.values<Question>("questions", { oldestFirst: true });
+};
+const saveQuestions = (a: App, qs: Question[]) => { const st = a.store("whatsapp"); for (const q of qs.slice(-100)) st.put("questions", q.id, q); };
 /** A user id (or a number) → the WhatsApp number, from the allowed list */
 export function numberFor(config: Record<string, unknown>, to: string): string | null {
   const allowed = (config.allowed ?? {}) as Record<string, string | null>;

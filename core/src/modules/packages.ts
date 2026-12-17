@@ -16,8 +16,27 @@ let app: App | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let lastRun = 0;
 const cfg = () => app!.registry.config(app!.registry.get("packages")!);
-const all = (): Package[] => app!.settings.get("packages.items", [] as Package[]);
-const save = (p: Package[]) => app!.settings.set("packages.items", p.slice(-200));
+// state lives in the module's own store (SQLite rows): packages, read e-mails, picked-up marks, last check
+const store = () => app!.store("packages");
+const all = (): Package[] => store().values<Package>("items", { oldestFirst: true });
+const save = (p: Package[]) => {
+  const seenKeys = new Set<string>();
+  store().replace("items", p.slice(-200).map((x, i) => { let k = x.key || `p${i}`; while (seenKeys.has(k)) k += "+"; seenKeys.add(k); x.key = k; return [k, x] as [string, unknown]; }));
+};
+const getState = <T>(k: string, fallback: T) => store().get<T>("state", k) ?? fallback;
+const setState = (k: string, v: unknown) => store().put("state", k, v);
+/** Data from before the store (kept in settings) moves over once, and leaves settings (and so the backups) */
+function migrate() {
+  const s = app!.settings;
+  const old = s.get<Package[] | null>("packages.items", null);
+  if (old) save(old);
+  const mail = s.get<Record<string, string> | null>("packages.mailCache", null);
+  if (mail) for (const [k, v] of Object.entries(mail)) store().put("mail", k, v);
+  const done = s.get<DoneMark[] | null>("packages.done", null);
+  if (done) done.forEach((d, i) => store().put("done", `${d.at}-${i}`, d));
+  for (const k of ["lastUids", "lastRun"]) { const v = s.get(`packages.${k}`, null); if (v) setState(k, v); }
+  for (const k of ["items", "mailCache", "done", "lastUids", "lastRun"]) s.set(`packages.${k}`, null);
+}
 
 const ctx = (lang: string) => ({ user: null, channel: "system", sessionId: "packages", lang }) as any;
 
@@ -35,17 +54,17 @@ async function mails(c: Record<string, unknown>, lang: string) {
     for (const m of Array.isArray(list) ? list : []) { const id = String(m.uid ?? m.id ?? m.messageId ?? JSON.stringify(m).slice(0, 80)); if (!seen.has(id)) seen.set(id, m); }
   }
   // e-mails don't change: each is read once and remembered, and up to four are read at the same time
-  const memo = app!.settings.get("packages.mailCache", {} as Record<string, string>);
   const picked = [...seen.values()].slice(0, Number(c.maxMails ?? 25));
   const readOne = async (m: any) => {
     const id = String(m.uid ?? "");
     if (!read || !id) return String(m.snippet ?? m.preview ?? "");
-    if (memo[id] !== undefined) return memo[id];
+    const known = store().get<string>("mail", id);
+    if (known !== null) return known;
     const t0 = Date.now();
     const r: any = await app!.registry.runTool(read, { uid: m.uid, folder: m.folder ?? "INBOX", max_chars: 3000 }, ctx(lang)).catch(() => null);
     console.log(`[packages] read ${id}: ${Date.now() - t0} ms`);
     const text = (typeof r === "string" ? r : JSON.stringify(r ?? "")).slice(0, 3000);
-    if (r) memo[id] = text;
+    if (r) store().put("mail", id, text);
     return text;
   };
   const bodies: string[] = new Array(picked.length);
@@ -53,8 +72,7 @@ async function mails(c: Record<string, unknown>, lang: string) {
     const chunk = picked.slice(i, i + 4);
     (await Promise.all(chunk.map(readOne))).forEach((b, j) => { bodies[i + j] = b; });
   }
-  const keep = Object.keys(memo).slice(-400);
-  app!.settings.set("packages.mailCache", Object.fromEntries(keep.map((k) => [k, memo[k]])));
+  store().prune("mail", { keep: 400 });
   const out = picked.map((m, i) => `--- mail ${m.uid ?? ""}\nFrom: ${m.from ?? ""}\nDate: ${m.date ?? ""}\nSubject: ${m.subject ?? ""}\n${bodies[i] || ""}`);
   (out as any).uids = picked.map((m) => String(m.uid ?? "")).sort().join(",");
   return out;
@@ -125,7 +143,7 @@ export function isPast(p: Package, day = today()) {
   return false;
 }
 
-const doneMarks = () => app!.settings.get("packages.done", [] as DoneMark[]).filter((d) => Date.now() - Date.parse(d.at) < 60 * 86400e3);
+const doneMarks = () => { store().prune("done", { olderThanDays: 60 }); return store().values<DoneMark>("done"); };
 /** Mark a package picked up (or undo it). Matches by key, tracking number, or shop and contents. */
 export function markPickedUp(match: { key?: string; tracking?: string; shop?: string; what?: string }, undo = false) {
   const list = all();
@@ -137,7 +155,7 @@ export function markPickedUp(match: { key?: string; tracking?: string; shop?: st
     if (undo) { marks = marks.filter((d) => !samePackage(p, d)); p.status = p.pickupPlace ? "ready_for_pickup" : "shipped"; p.pickedUpByHand = false; }
     else { marks.push({ tracking: p.tracking, shop: p.shop, what: p.what, at: new Date().toISOString() }); p.status = "delivered"; p.pickedUpByHand = true; p.updated = new Date().toISOString(); }
   }
-  app!.settings.set("packages.done", marks.slice(-200));
+  store().replace("done", marks.slice(-200).map((d, i) => [`${d.at}-${i}`, d]));
   save(list);
   return hits.map(view);
 }
@@ -155,15 +173,15 @@ async function doRefresh(lang: string) {
   const t1 = Date.now();
   const uids = (texts as any).uids as string;
   // nothing new in the mailbox since the last good reading: keep the list, skip the model
-  if (uids && uids === app!.settings.get("packages.lastUids", "") && all().length) {
+  if (uids && uids === getState("lastUids", "") && all().length) {
     console.log(`[packages] no new mails (${t1 - t0} ms)`);
-    lastRun = Date.now(); app!.settings.set("packages.lastRun", new Date(lastRun).toISOString());
+    lastRun = Date.now(); setState("lastRun", new Date(lastRun).toISOString());
     return all();
   }
   const found = await extract(c, texts);
   console.log(`[packages] ${texts.length} mails in ${t1 - t0} ms, read by the model in ${Date.now() - t1} ms`);
   const list = merge(all(), found, undefined, doneMarks());
-  app!.settings.set("packages.lastUids", uids);
+  setState("lastUids", uids);
   // calendar: one all-day event per expected day
   const haMod = app!.registry.get("home-assistant");
   const calendar = String(c.calendar || (haMod ? app!.registry.config(haMod).defaultCalendar : "") || "");
@@ -190,7 +208,7 @@ async function doRefresh(lang: string) {
       if (sent) p.pickupNotified = true;
     }
   }
-  save(list); lastRun = Date.now(); app!.settings.set("packages.lastRun", new Date(lastRun).toISOString());
+  save(list); lastRun = Date.now(); setState("lastRun", new Date(lastRun).toISOString());
   return list;
 }
 
@@ -218,6 +236,7 @@ const packages: Module = {
   },
   init(a) {
     app = a;
+    migrate();
     if (timer || process.env.NODE_ENV === "test") return;
     const tick = () => { if (a.settings.enabledModules().includes("packages") && cfg().mailSearchTool && Date.now() - lastRun >= Number(cfg().intervalMinutes ?? 120) * 60e3 - 5000) refresh(a.settings.lang()).catch((e) => console.error("packages:", (e as Error).message)); };
     timer = setInterval(tick, 5 * 60_000); (timer as any).unref?.();
@@ -243,7 +262,7 @@ const packages: Module = {
   ],
   routes: [
     { method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all().map((p) => ({ ...p, past: isPast(p) }))) },
-    { method: "GET", path: "/info", auth: "admin", handle: () => Response.json({ lastRun: lastRun ? new Date(lastRun).toISOString() : app!.settings.get("packages.lastRun", null), checking: !!running }) },
+    { method: "GET", path: "/info", auth: "admin", handle: () => Response.json({ lastRun: lastRun ? new Date(lastRun).toISOString() : getState("lastRun", null), checking: !!running }) },
     { method: "POST", path: "/picked-up", auth: "admin", async handle(req) {
       const b = await req.json().catch(() => ({})) as { key?: string; undo?: boolean };
       try { return Response.json({ packages: markPickedUp({ key: b.key }, !!b.undo) }); } catch (e) { return Response.json({ error: (e as Error).message }, { status: 404 }); }
