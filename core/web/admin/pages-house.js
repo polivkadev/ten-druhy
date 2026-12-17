@@ -138,13 +138,17 @@ export async function pagePackages(render) {
   const current = items.filter((p) => !p.past).sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
   const past = items.filter((p) => p.past);
   const day = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString(L("en-GB", "cs-CZ"), { weekday: "short", day: "numeric", month: "numeric" }) : "";
+  const mark = (p, undo) => guard(async () => { await api("POST", "/v1/m/packages/picked-up", { key: p.key, undo }); render(); }, undo ? L("Back on the list", "Vráceno do seznamu") : L("Marked as picked up", "Označeno jako vyzvednuté"));
   const row = (p) => h("div", { class: "pkgrow" },
     h("span", { class: `pkgst ${p.status}` }, st[p.status] ?? p.status),
     h("div", { class: "remwhat" },
       h("b", {}, [p.shop, p.what].filter(Boolean).join(" · ") || L("Package", "Balík")),
       h("span", { class: "hint" }, [p.carrier, p.tracking && `# ${p.tracking}`].filter(Boolean).join(" · ")),
       p.pickupPlace ? h("span", { class: "small" }, `📍 ${p.pickupPlace}${p.pickupUntil ? ` · ${L("until", "do")} ${day(p.pickupUntil)}` : ""}`) : null),
-    h("span", { class: "pkgwhen" }, p.expected ? `${L("expected", "očekáváno")} ${day(p.expected)}` : ""));
+    h("div", { class: "pkgend" },
+      h("span", { class: "pkgwhen" }, p.expected ? `${L("expected", "očekáváno")} ${day(p.expected)}` : ""),
+      !p.past ? h("button", { class: "small", onclick: () => mark(p, false) }, L("Picked up", "Vyzvednuto"))
+        : p.pickedUpByHand ? h("button", { class: "ghost small", onclick: () => mark(p, true) }, L("Undo", "Vrátit")) : null));
   const check = () => guard(async () => { await api("POST", "/v1/m/packages/check", {}); setTimeout(render, 90_000); }, L("Checking the mail; this takes a minute or two.", "Kontroluju poštu; trvá to minutu nebo dvě."));
   return [head([h("button", { class: "primary", onclick: check }, info.checking ? L("Checking…", "Kontroluju…") : L("Check now", "Zkontrolovat teď"))]),
     h("p", { class: "hint" }, info.lastRun ? `${L("Last checked", "Naposledy zkontrolováno")} ${new Date(info.lastRun).toLocaleString(L("en-GB", "cs-CZ"), { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : L("Not checked yet since the server started.", "Od startu serveru ještě nezkontrolováno.")),

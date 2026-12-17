@@ -64,3 +64,11 @@ test("packages: past pickups and old expected days count as done", async () => {
   expect(isPast({ ...base, status: "shipped", expected: "2026-12-12" }, "2026-12-16")).toBe(true);
   expect(isPast({ ...base, status: "shipped", expected: "2026-12-15" }, "2026-12-16")).toBe(false);
 });
+
+test("packages: marked picked up by hand stays done in later readings", async () => {
+  const { merge } = await import("../src/modules/packages.ts");
+  const done = [{ shop: "bonprix", what: "mikinové šaty, kabát", at: new Date().toISOString() }];
+  const list = merge([], [{ shop: "bonprix", what: "Mikinové šaty, prošívaný kabát", status: "shipped", tracking: "" }, { shop: "Alza.cz", what: "Hitster", status: "shipped" }] as any, undefined, done);
+  expect(list.find((p) => p.shop === "bonprix")).toMatchObject({ status: "delivered", pickedUpByHand: true });
+  expect(list.find((p) => p.shop === "Alza.cz")!.status).toBe("shipped");
+});

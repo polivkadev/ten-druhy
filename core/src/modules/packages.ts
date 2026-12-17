@@ -9,7 +9,7 @@ export interface Package {
   key: string; shop?: string; what?: string; carrier?: string; tracking?: string;
   status: "ordered" | "shipped" | "out_for_delivery" | "ready_for_pickup" | "delivered" | "unknown";
   expected?: string; pickupPlace?: string; pickupUntil?: string; updated: string; source?: string;
-  calendarDay?: string; pickupNotified?: boolean;
+  calendarDay?: string; pickupNotified?: boolean; pickedUpByHand?: boolean;
 }
 
 let app: App | null = null;
@@ -96,7 +96,9 @@ export function samePackage(a: Partial<Package>, b: Partial<Package>) {
  * matches one from before keeps what was already done for it (calendar entry, pickup message), so nothing is
  * entered or announced twice. Delivered ones from before stay for two weeks.
  */
-export function merge(stored: Package[], found: Omit<Package, "key" | "updated">[], now = new Date().toISOString()): Package[] {
+/** Packages someone marked as picked up (carriers often send no e-mail for it); they stay done in every later reading */
+export interface DoneMark { tracking?: string; shop?: string; what?: string; at: string }
+export function merge(stored: Package[], found: Omit<Package, "key" | "updated">[], now = new Date().toISOString(), done: DoneMark[] = []): Package[] {
   const out: Package[] = [];
   for (const f of found) {
     const clean = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== "" && v != null)) as Partial<Package>;
@@ -108,6 +110,7 @@ export function merge(stored: Package[], found: Omit<Package, "key" | "updated">
       calendarDay: prev?.calendarDay, pickupNotified: prev?.pickupNotified } as Package);
   }
   for (const p of stored) if (p.status === "delivered" && !out.some((o) => samePackage(o, p)) && Date.now() - Date.parse(p.updated) < 14 * 86400e3) out.push(p);
+  for (const p of out) if (done.some((d) => samePackage(p, d))) { p.status = "delivered"; p.pickedUpByHand = true; }
   return out;
 }
 
@@ -120,6 +123,23 @@ export function isPast(p: Package, day = today()) {
   if (p.pickupUntil && p.pickupUntil < day) return true;
   if (p.expected && p.status !== "ready_for_pickup") { const d = new Date(`${p.expected}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 2); if (d.toISOString().slice(0, 10) < day) return true; }
   return false;
+}
+
+const doneMarks = () => app!.settings.get("packages.done", [] as DoneMark[]).filter((d) => Date.now() - Date.parse(d.at) < 60 * 86400e3);
+/** Mark a package picked up (or undo it). Matches by key, tracking number, or shop and contents. */
+export function markPickedUp(match: { key?: string; tracking?: string; shop?: string; what?: string }, undo = false) {
+  const list = all();
+  const hits = list.filter((p) => (match.key && p.key === match.key) || samePackage(p, match) ||
+    (!match.tracking && match.shop && !match.what && (p.shop ?? "").toLowerCase().includes(match.shop.toLowerCase())));
+  if (!hits.length) throw new Error("no such package");
+  let marks = doneMarks();
+  for (const p of hits) {
+    if (undo) { marks = marks.filter((d) => !samePackage(p, d)); p.status = p.pickupPlace ? "ready_for_pickup" : "shipped"; p.pickedUpByHand = false; }
+    else { marks.push({ tracking: p.tracking, shop: p.shop, what: p.what, at: new Date().toISOString() }); p.status = "delivered"; p.pickedUpByHand = true; p.updated = new Date().toISOString(); }
+  }
+  app!.settings.set("packages.done", marks.slice(-200));
+  save(list);
+  return hits.map(view);
 }
 
 let running: Promise<Package[]> | null = null;
@@ -142,7 +162,7 @@ async function doRefresh(lang: string) {
   }
   const found = await extract(c, texts);
   console.log(`[packages] ${texts.length} mails in ${t1 - t0} ms, read by the model in ${Date.now() - t1} ms`);
-  const list = merge(all(), found);
+  const list = merge(all(), found, undefined, doneMarks());
   app!.settings.set("packages.lastUids", uids);
   // calendar: one all-day event per expected day
   const haMod = app!.registry.get("home-assistant");
@@ -207,6 +227,9 @@ const packages: Module = {
     { name: "packages_list", description: "Packages on their way or waiting for pickup (from the e-mails): shop, what, carrier, status, expected day, pickup place and deadline. Use for \"co mi má přijít?\", \"kde je balík z Alzy?\".", kind: "read",
       parameters: { type: "object", properties: { includeDelivered: { type: "boolean" } } },
       async run(args) { return all().filter((p) => args.includeDelivered || !isPast(p)).map(view); } },
+    { name: "packages_picked_up", description: "Mark a package as picked up or delivered when no e-mail says so (\"balík z bonprixu už mám\"). Give its shop or tracking number.", kind: "write",
+      parameters: { type: "object", properties: { shop: { type: "string" }, tracking: { type: "string" }, what: { type: "string", description: "optional, to tell apart two packages from one shop" } } },
+      async run(args) { return { marked: markPickedUp({ shop: args.shop as string, tracking: args.tracking as string, what: args.what as string }) }; } },
     { name: "packages_check", description: "Check the e-mail for new package news now (takes up to a minute), then list the packages.", kind: "write",
       parameters: { type: "object", properties: {} },
       async run(_a, ctx2) {
@@ -221,6 +244,10 @@ const packages: Module = {
   routes: [
     { method: "GET", path: "/list", auth: "admin", handle: () => Response.json(all().map((p) => ({ ...p, past: isPast(p) }))) },
     { method: "GET", path: "/info", auth: "admin", handle: () => Response.json({ lastRun: lastRun ? new Date(lastRun).toISOString() : app!.settings.get("packages.lastRun", null), checking: !!running }) },
+    { method: "POST", path: "/picked-up", auth: "admin", async handle(req) {
+      const b = await req.json().catch(() => ({})) as { key?: string; undo?: boolean };
+      try { return Response.json({ packages: markPickedUp({ key: b.key }, !!b.undo) }); } catch (e) { return Response.json({ error: (e as Error).message }, { status: 404 }); }
+    } },
     // start a check now; it runs in the background (reading the mail can take a minute or two)
     { method: "POST", path: "/check", auth: "admin", handle: () => { refresh(app!.settings.lang()).catch((e) => console.error("packages:", (e as Error).message)); return Response.json({ started: true }); } },
   ],
