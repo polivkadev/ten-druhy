@@ -97,6 +97,8 @@ export const claudeCode: Provider = {
       "--append-system-prompt", req.system,
       ...(req.model && req.model !== "default" ? ["--model", req.model] : []),
       ...(config.permissionMode ? ["--permission-mode", String(config.permissionMode)] : []),
+      // folders outside the working directory it may read, e.g. where WhatsApp photos and files are saved
+      ...list(config.addDirs).flatMap((d) => ["--add-dir", d]),
       ...(resume ? ["--resume", resume] : []),
     ];
     const bin = String(config.bin || "claude");
@@ -141,6 +143,7 @@ const claudeCodeModule: Module = {
     allowedTools: { label: "Claude Code's own tools it may use (e.g. Read, Grep, Glob, Edit)", type: "json", default: [] },
     disallowedTools: { label: "Tools it may never use", type: "json", default: ["Bash", "WebFetch", "WebSearch", "Task"] },
     permissionMode: { label: "Permission mode (e.g. acceptEdits)", type: "string", default: "" },
+    addDirs: { label: "Other folders it may read", type: "json", default: [], help: "e.g. the WhatsApp module's folder for received photos and files, so it can look at what people send." },
     resume: { label: "Continue the conversation per session (--resume)", type: "boolean", default: true },
     env: { label: "Extra environment variables", type: "json", default: {} },
   },
