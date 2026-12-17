@@ -163,6 +163,75 @@ async function loadAgenda() {
   if (JSON.stringify(out) !== JSON.stringify(agenda)) { agenda = out; broadcast({ type: "agenda", agenda }); }
 }
 
+// ---------- the "today" panel: what matters now, from every module that knows something ----------
+const localDay = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
+const evDay = (e: Ev) => (e.allDay ? e.start.slice(0, 10) : localDay(new Date(e.start)));
+let summaryCache: { key: string; text: string; at: number } | null = null;
+
+async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
+  const now = new Date(), today = localDay(), tomorrow = plusDays(1), hour = now.getHours();
+  const evening = hour >= Number(config.eveningFrom ?? 17);
+  const on = new Set(app!.settings.enabledModules());
+  // events: what's still ahead today; in the evening also tomorrow
+  const events = agenda.filter((e) => e.kind === "events" && ((evDay(e) === today && (e.allDay || Date.parse(e.end) > now.getTime())) || (evening && evDay(e) === tomorrow)))
+    .map((e) => ({ title: e.summary, day: evDay(e) === today ? "today" : "tomorrow", time: e.allDay ? null : new Date(e.start).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), allDay: e.allDay }));
+  // packages: waiting for pickup, or arriving today or tomorrow, or on the way
+  let packages: any[] = [];
+  if (on.has("packages")) {
+    const { currentPackages } = await import("./packages.ts");
+    packages = currentPackages().map((p) => ({ shop: p.shop, what: p.what, carrier: p.carrier, status: p.status, place: p.pickupPlace, until: p.pickupUntil,
+      when: p.expected === today ? "today" : p.expected === tomorrow ? "tomorrow" : p.expected ?? null }))
+      .sort((a, b) => (a.status === "ready_for_pickup" ? 0 : a.when === "today" ? 1 : a.when === "tomorrow" ? 2 : 3) - (b.status === "ready_for_pickup" ? 0 : b.when === "today" ? 1 : b.when === "tomorrow" ? 2 : 3));
+  }
+  // school lunch: today until the afternoon, then the next school day
+  let lunch: any = null;
+  if (on.has("school-lunch")) {
+    const m = app!.registry.get("school-lunch")!;
+    const cfg = app!.registry.config(m);
+    if (cfg.canteen && cfg.username && cfg.password) {
+      try {
+        const { menu } = await import("./school-lunch.ts");
+        const days = await menu(cfg);
+        const from = hour >= Number(config.lunchUntil ?? 14) ? tomorrow : today;
+        const d = days.find((x) => x.date >= from && x.meals.length);
+        if (d) lunch = { who: cfg.who || null, day: d.date === today ? "today" : d.date === tomorrow ? "tomorrow" : d.date, meals: d.meals.filter((x) => x.ordered).length ? d.meals.filter((x) => x.ordered || /pol[eé]v/i.test(x.type)) : d.meals.slice(0, 3) };
+      } catch { /* the canteen is down: leave it out */ }
+    }
+  }
+  // what's waiting (notifications) and today's reminders
+  const kinds = new Map<string, any>(((app!.registry.get("notifications") ? app!.registry.config(app!.registry.get("notifications")!).kinds : []) as any[] ?? []).map((k) => [k.id, k]));
+  const notices = (on.has("notifications") ? app!.settings.get("notifications.active", [] as any[]) : []).map((a: any) => ({ name: kinds.get(a.kind)?.name ?? a.kind, message: a.message, color: kinds.get(a.kind)?.color ?? null }));
+  const reminders = (on.has("reminders") ? app!.settings.get("reminders", [] as any[]) : []).filter((r: any) => localDay(new Date(r.at)) === today && Date.parse(r.at) > now.getTime())
+    .map((r: any) => ({ time: new Date(r.at).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), text: r.text }));
+  // coming up: birthdays this week, holidays and school breaks within two weeks
+  const soon = agenda.filter((e) => (e.kind === "birthdays" && evDay(e) <= plusDays(7)) || ((e.kind === "holidays" || e.kind === "school") && evDay(e) <= plusDays(14)))
+    .map((e) => ({ title: e.summary, kind: e.kind, day: evDay(e) }));
+  // homelab problems, for admins only
+  let broken: any[] = [];
+  if (isAdmin && on.has("homelab")) broken = (app!.store("homelab").get<{ results: any[] }>("state", "last")?.results ?? []).filter((r) => !r.ok).map((r) => ({ name: r.name, detail: r.detail }));
+  const facts = { events, packages, lunch, notices, reminders, soon, broken };
+  return { ...facts, evening, summary: await summarize(facts, evening) };
+}
+
+/** One or two sentences about the day from the announcer's model, called directly (no turn in Activity); cached until the facts change */
+async function summarize(facts: Record<string, unknown>, evening: boolean): Promise<string | null> {
+  const { broken: _b, ...forAll } = facts as any;
+  const key = JSON.stringify({ ...forAll, evening });
+  if (summaryCache && summaryCache.key === key && Date.now() - summaryCache.at < 3 * 3600e3) return summaryCache.text;
+  const agent = app!.settings.agent("announcer") ?? app!.settings.agents()[0];
+  const p = agent && app!.registry.provider(agent.provider);
+  if (!p) return null;
+  try {
+    const r = await p.provider.chat({ model: agent!.model, tools: [], maxTokens: 160, temperature: 0.4, signal: AbortSignal.timeout(15_000),
+      system: "You write the one-line note on the family's house map. Czech, warm and dry, one or two short sentences, at most 30 words. Only what's useful now: the next event, a package to pick up, lunch, what's waiting. Never invent anything; if nothing matters, say the day is calm.",
+      messages: [{ role: "user", content: `${evening ? "It's evening: mention tomorrow." : "It's daytime: focus on today."}\nFacts: ${JSON.stringify(forAll)}` }] }, p.config);
+    const text = String(r.text ?? "").trim();
+    if (text) summaryCache = { key, text, at: Date.now() };
+    return text || null;
+  } catch { return summaryCache?.text ?? null; }
+}
+
 const MACHINES = ["washer", "dryer", "dishwasher"] as const;
 const done: Record<string, number> = {}, dismissed: Record<string, number> = {};
 function trackDone(entity_id: string, oldS?: string, newS?: string) {
@@ -238,6 +307,11 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
   if (base && url.pathname === base) return Response.redirect(new URL(base + "/" + url.search, url).toString(), 302);
   const path = url.pathname.slice(base.length).replace(/^\/+/, "");
   if (path === "ws") return server.upgrade(req, { data: { app: houseMap } }) ? undefined : new Response("upgrade failed", { status: 400 });
+  if (path === "api/today") {
+    const proxied = !!process.env.TD_PROXY_SECRET && req.headers.get("x-td-proxy") === process.env.TD_PROXY_SECRET;
+    const isAdmin = proxied && String(req.headers.get("remote-groups") ?? "").split(",").map((g) => g.trim()).includes("admins");
+    return json(await buildToday(isAdmin, config));
+  }
   if (path === "api/me") {
     const proxied = !!process.env.TD_PROXY_SECRET && req.headers.get("x-td-proxy") === process.env.TD_PROXY_SECRET;
     const groups = proxied ? String(req.headers.get("remote-groups") ?? "").split(",").map((g) => g.trim()) : [];
@@ -427,6 +501,8 @@ const houseMap: Module = {
     title: { label: "Title", type: "string", default: "Mapa domu" },
     controlGroups: { label: "Proxy groups that may control (Remote-Groups)", type: "json", default: ["family", "admins"] },
     channel: { label: "Channel for questions asked on the map", type: "string", default: "map" },
+    eveningFrom: { label: "From which hour the today panel looks at tomorrow", type: "number", default: 17 },
+    lunchUntil: { label: "Until which hour it shows today's school lunch", type: "number", default: 14 },
   },
   tools: () => (app && haReady ? vacuumTools() : []),
   async init(a) {

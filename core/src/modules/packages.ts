@@ -19,6 +19,8 @@ const cfg = () => app!.registry.config(app!.registry.get("packages")!);
 // state lives in the module's own store (SQLite rows): packages, read e-mails, picked-up marks, last check
 const store = () => app!.store("packages");
 const all = (): Package[] => store().values<Package>("items", { oldestFirst: true });
+/** Packages still on their way or waiting (for the map's today panel and others) */
+export const currentPackages = (): Package[] => (app ? all().filter((p) => !isPast(p)) : []);
 const save = (p: Package[]) => {
   const seenKeys = new Set<string>();
   store().replace("items", p.slice(-200).map((x, i) => { let k = x.key || `p${i}`; while (seenKeys.has(k)) k += "+"; seenKeys.add(k); x.key = k; return [k, x] as [string, unknown]; }));

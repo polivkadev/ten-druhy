@@ -422,3 +422,9 @@ input.kelvin::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; 
 
 body.has-menu .top { padding-left: 52px; padding-right: 52px; }
 @media (max-width: 820px) { .bottom { padding-right: 150px; } }
+
+/* the today panel */
+.today-sum { font-size: 15.5px; line-height: 1.45; margin: 8px 0 2px; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, .04); }
+.row-sub { font-size: 13.5px; color: var(--ink-soft); margin: -4px 0 4px; padding-left: 2px; }
+.row .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 0; }
+.side-cal { max-height: 58vh; overflow-y: auto; }

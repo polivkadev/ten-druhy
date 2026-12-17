@@ -126,3 +126,5 @@ body:has(#sheet:not([hidden])) .cal-fab, body:has(#sheet:not([hidden])) .ask-fab
 /* light glows (tree, TV) add light on a dark map instead of darkening it */
 [data-skin="plain"][data-theme="dark"] .xmas .tree-glow, [data-skin="plain"][data-theme="dark"] .tv-glow { mix-blend-mode: screen; }
 @media (prefers-color-scheme: dark) { [data-skin="plain"]:not([data-theme="light"]) .xmas .tree-glow, [data-skin="plain"]:not([data-theme="light"]) .tv-glow { mix-blend-mode: screen; } }
+[data-skin="plain"] .today-sum { background: var(--paper-dark); color: var(--ink); }
+[data-skin="plain"] .side-cal h4 { color: var(--ink-soft); font-size: 13px; font-weight: 700; margin: 14px 0 2px; }

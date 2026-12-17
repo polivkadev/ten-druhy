@@ -442,8 +442,49 @@ function renderSide() {
   const side = $("#side");
   if (!side) return;
   if (!WIDE.matches) return;
-  const html = agendaHtml();
+  const html = TODAY ? todayHtml(TODAY) : agendaHtml();
   if (html !== lastAgenda) { lastAgenda = html; $("#side-cal").innerHTML = html; }
+}
+
+// ---------- "Dnes": what matters now (events, packages, lunch, what's waiting, reminders, what's coming) ----------
+let TODAY = null;
+async function loadToday() {
+  try { const r = await fetch(BASE + "/api/today"); if (r.ok) { TODAY = await r.json(); lastAgenda = ""; renderSide(); calFab(); if (openWhat?.kind === "agenda") $("#sheet-body").innerHTML = todayHtml(TODAY); } } catch {}
+}
+setInterval(loadToday, 5 * 60e3);
+setTimeout(loadToday, 1500);
+const dayWord = (d) => d === "today" ? "dnes" : d === "tomorrow" ? "zítra" : d ? new Date(d + "T12:00").toLocaleDateString("cs-CZ", { weekday: "short", day: "numeric", month: "numeric" }) : "";
+const inDays = (d) => { const n = Math.round((new Date(d + "T12:00") - new Date(dayKey(new Date()) + "T12:00")) / 864e5); return n <= 0 ? "dnes" : n === 1 ? "zítra" : `za ${n} dní`; };
+function todayHtml(t) {
+  const sec = (title, rows) => rows.length ? `<h4>${title}</h4>${rows.join("")}` : "";
+  const row = (name, val = "", extra = "") => `<div class="row"><span class="name">${name}</span><span class="val">${val}</span></div>${extra}`;
+  const heading = t.evening ? "Dnes večer a zítra" : "Dnes";
+  let html = `<h3>${heading}</h3><p class="sub">${new Date().toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}</p>`;
+  if (t.summary) html += `<p class="today-sum">${esc(t.summary)}</p>`;
+  const evToday = t.events.filter((e) => e.day === "today"), evTomorrow = t.events.filter((e) => e.day === "tomorrow");
+  html += sec("Program", evToday.map((e) => row(esc(e.title), e.allDay ? "celý den" : esc(e.time))));
+  if (t.evening) html += sec("Zítra", evTomorrow.map((e) => row(esc(e.title), e.allDay ? "celý den" : esc(e.time))));
+  html += sec("Čeká", t.notices.map((n) => row(`<i class="dot" style="background:rgb(${(n.color ?? [128, 128, 128]).join(",")})"></i>${esc(n.name)}`, "", n.message ? `<div class="row-sub">${esc(n.message)}</div>` : "")));
+  html += sec("Balíky", t.packages.map((p) => row(`📦 ${esc(p.shop ?? "Balík")}`,
+    p.status === "ready_for_pickup" ? `k vyzvednutí${p.until ? ` do ${esc(dayWord(p.until))}` : ""}` : p.when ? `${esc(dayWord(p.when))}` : "na cestě",
+    p.status === "ready_for_pickup" && p.place ? `<div class="row-sub">📍 ${esc(p.place)}</div>` : "")));
+  if (t.lunch) html += sec(`Oběd ve škole${t.lunch.who ? ` (${esc(t.lunch.who)})` : ""}${t.lunch.day !== "today" ? `, ${esc(dayWord(t.lunch.day))}` : ""}`, t.lunch.meals.map((m) => row(esc(m.name), m.ordered ? "objednáno" : esc(m.type))));
+  html += sec("Připomínky", t.reminders.map((r) => row(esc(r.text), esc(r.time))));
+  html += sec("Brzy", t.soon.map((e) => row(`${e.kind === "birthdays" ? "🎂 " : e.kind === "school" ? "🎒 " : "✦ "}${esc(e.title)}`, inDays(e.day))));
+  if (t.broken?.length) html += sec("Homelab", t.broken.map((b) => row(`⚠️ ${esc(b.name)}`, "", `<div class="row-sub">${esc(b.detail)}</div>`)));
+  if (!t.events.length && !t.packages.length && !t.notices.length && !t.reminders.length && !t.lunch) html += `<p class="sub">Nic zvláštního, klidný den.</p>`;
+  return html;
+}
+/** The button's label: the most important thing right now */
+function todayHeadline(t) {
+  if (!t) return null;
+  const pick = t.packages.find((p) => p.status === "ready_for_pickup");
+  if (pick) return `📦 ${pick.shop ?? "balík"} k vyzvednutí`;
+  if (t.notices.length) return t.notices[0].name;
+  const ev = t.events.find((e) => e.day === "today") ?? (t.evening ? t.events[0] : null);
+  if (ev) return `${ev.time ? ev.time + " " : ""}${ev.title}`;
+  if (t.packages.some((p) => p.when === "today")) return "📦 dnes přijde balík";
+  return null;
 }
 function layoutFloors() {
   const floors = [...document.querySelectorAll("#floors .floor svg")];
@@ -613,8 +654,9 @@ function renderStatus() {
 function calFab(next) {
   let fab = document.getElementById("cal-fab");
   if (!fab) { fab = document.createElement("button"); fab.id = "cal-fab"; fab.className = "cal-fab"; fab.type = "button"; fab.onclick = openAgenda; document.body.append(fab); }
-  fab.innerHTML = `<span aria-hidden="true">📅</span><span>${next ? esc(next) : "Kalendář"}</span>`;
-  fab.setAttribute("aria-label", `Kalendář${next ? `: ${next}` : ""}`);
+  const label = todayHeadline(TODAY) ?? next ?? null;
+  fab.innerHTML = `<span aria-hidden="true">☀️</span><span>${label ? esc(label) : "Dnes"}</span>`;
+  fab.setAttribute("aria-label", `Dnes${label ? `: ${label}` : ""}`);
 }
 
 // ---------- calendar note ----------
@@ -630,7 +672,7 @@ function agendaNow() {
 }
 function openAgenda() {
   openRoom = null; openWhat = { kind: "agenda" };
-  $("#sheet-body").innerHTML = agendaHtml();
+  $("#sheet-body").innerHTML = TODAY ? todayHtml(TODAY) : agendaHtml();
   $("#sheet").hidden = false;
 }
 function agendaHtml() {
@@ -836,6 +878,7 @@ function connect() {
       unplaced = m.unplaced ?? [];
     } else if (m.type === "agenda") {
       agenda = m.agenda;
+      loadToday();
     } else if (m.type === "done") {
       done = m.done; dismissed = m.dismissed ?? dismissed;
       if (m.machine) toast(`${INFO[m.machine].name}: hotovo ✓`);
