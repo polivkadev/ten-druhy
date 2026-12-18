@@ -50,7 +50,7 @@ export function mergeLayout(h: HouseData, candidates: { entity_id: string; area_
 
 export function watchedEntities(h: HouseData, floors = h.FLOORS) {
   const ids = new Set<string>([...(h.GLOBAL ?? []), ...h.PEOPLE.map((p) => p.id), ...Object.values(h.ROBOT ?? {}).filter((v) => typeof v === "string") as string[]]);
-  for (const f of floors) for (const r of f.rooms) { for (const l of r.lights || []) ids.add(l.id); for (const c of r.covers || []) ids.add(c); for (const s of r.switches || []) ids.add(s); }
+  for (const f of floors) for (const r of f.rooms) { for (const l of r.lights || []) ids.add(l.id); for (const c of r.covers || []) ids.add(c); for (const s of r.switches || []) ids.add(s); for (const sc of r.screens || []) ids.add(sc.entity); }
   for (const i of Object.values(h.INFO)) for (const [k, v] of Object.entries(i)) if (k !== "name" && typeof v === "string") ids.add(v);
   for (const v of Object.values(h.DOCK?.status ?? {})) ids.add(v as string);
   for (const v of Object.values(h.ROBOT?.maps ?? {})) ids.add(v as string);
@@ -63,7 +63,8 @@ export function allowedActions(h: HouseData, floors = h.FLOORS): Record<string, 
   for (const f of floors) for (const r of f.rooms) { lights.push(...(r.lights || []).map((l: any) => l.id)); covers.push(...(r.covers || [])); switches.push(...(r.switches || [])); }
   const garage = h.INFO.garage?.cover ? [h.INFO.garage.cover] : [];
   const vacuums = [h.ROBOT?.vacuum, h.INFO.rover?.vacuum].filter(Boolean) as string[];
-  const tv = h.INFO.tv?.state ? [h.INFO.tv.state] : [];
+  // TVs and monitors: the INFO.tv one and every room's screens [{entity, name, x, y, vertical, scale}]
+  const tv = [...(h.INFO.tv?.state ? [h.INFO.tv.state] : []), ...floors.flatMap((f) => f.rooms.flatMap((r: any) => (r.screens || []).map((sc: any) => sc.entity)))];
   return {
     "light.toggle": lights, "light.turn_on": lights, "light.turn_off": lights,
     "cover.open_cover": [...covers, ...garage], "cover.close_cover": [...covers, ...garage], "cover.stop_cover": [...covers, ...garage],

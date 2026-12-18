@@ -356,18 +356,20 @@ function openThing(kind, id, f, r, refresh = false) {
   } else if (kind === "tv") {
     const s = S(id), a = A(id);
     const isOn = known(id) && !IDLE.has(s);
-    html += `<h3>Televize</h3><p class="sub">Obývák · ${isOn ? (s === "paused" ? "pauza" : s === "playing" ? "hraje" : "zapnutá") : "vypnutá"}</p>`;
+    const scr = FLOORS.flatMap((fl) => fl.rooms.flatMap((rm) => rm.screens ?? [])).find((x) => x.entity === id);
+    const tvName = scr?.name ?? "Televize";
+    html += `<h3>${esc(tvName)}</h3><p class="sub">${r ? esc(r.name) : "Obývák"} · ${isOn ? (s === "paused" ? "pauza" : s === "playing" ? "hraje" : "zapnutá") : "vypnutá"}</p>`;
     if (isOn) {
       if (a.source) html += row("Zdroj", esc(a.source));
       if (a.media_title) html += row("Běží", esc(a.media_title));
       if (a.volume_level != null) html += row("Hlasitost", `${Math.round(a.volume_level * 100)} %${a.is_volume_muted ? " · ztlumeno" : ""}`);
       html += `<div class="row"><span class="btns" style="flex:1">
-        <button class="btn" style="flex:1" data-act="tv" data-svc="media_play_pause">${s === "playing" ? "Pauza" : "Přehrát"}</button>
-        <button class="btn" data-act="tv" data-svc="volume_down" aria-label="Tišeji">−</button>
-        <button class="btn" data-act="tv" data-svc="volume_up" aria-label="Hlasitěji">+</button>
-        <button class="btn" data-act="tv" data-svc="volume_mute" data-mute="${!a.is_volume_muted}">${a.is_volume_muted ? "Zvuk" : "Ztlumit"}</button></span></div>
-        <button class="btn wide" data-act="tv" data-svc="turn_off">Vypnout televizi</button>`;
-    } else html += `<button class="btn wide" data-act="tv" data-svc="turn_on">Zapnout televizi</button>`;
+        <button class="btn" style="flex:1" data-act="tv" data-id="${id}" data-svc="media_play_pause">${s === "playing" ? "Pauza" : "Přehrát"}</button>
+        <button class="btn" data-act="tv" data-id="${id}" data-svc="volume_down" aria-label="Tišeji">−</button>
+        <button class="btn" data-act="tv" data-id="${id}" data-svc="volume_up" aria-label="Hlasitěji">+</button>
+        <button class="btn" data-act="tv" data-id="${id}" data-svc="volume_mute" data-mute="${!a.is_volume_muted}">${a.is_volume_muted ? "Zvuk" : "Ztlumit"}</button></span></div>
+        <button class="btn wide" data-act="tv" data-id="${id}" data-svc="turn_off">Vypnout</button>`;
+    } else html += `<button class="btn wide" data-act="tv" data-id="${id}" data-svc="turn_on">Zapnout</button>`;
   } else if (kind === "tree") {
     const t = INFO.tree;
     html += `<h3>Stromeček</h3><p class="sub">Obývák · ${on(t.switch) ? "svítí" : "nesvítí"}</p>`;
@@ -556,7 +558,7 @@ function render() {
 let lastDynKey = null;
 function dynKey() {
   const ids = [...Object.values(ROBOT).filter((v) => typeof v === "string"), ...Object.values(DOCK.status), ...Object.values(INFO.rover),
-    INFO.washer.state, INFO.dryer.state, INFO.dishwasher.state, INFO.washer.phase, INFO.dryer.phase, INFO.hob.state, INFO.hob.power, INFO.tree.switch, INFO.tv.state];
+    INFO.washer.state, INFO.dryer.state, INFO.dishwasher.state, INFO.washer.phase, INFO.dryer.phase, INFO.hob.state, INFO.hob.power, INFO.tree.switch, INFO.tv?.state, ...FLOORS.flatMap((f) => f.rooms.flatMap((r) => (r.screens ?? []).map((x) => x.entity)))];
   return JSON.stringify([ids.map((id) => S(id)), done, dismissed, layoutKey.length, Math.floor(Date.now() / 60000)]);
 }
 function drawDyn() {
@@ -582,7 +584,10 @@ function drawDyn() {
   if (showDone("dishwasher")) doneSeal(dynG, 760, 640, "hotovo", ["dishwasher"]);
   if (on(INFO.hob.power) && running("hob")) steam(dynG, 810, 380);
   tree(dynG, 62, 78, on("switch.obyvak_stromecek"));
-  tv(dynG, 14, 534, known(INFO.tv.state) && !IDLE.has(S(INFO.tv.state)));
+  if (INFO.tv?.state) tv(dynG, 14, 534, known(INFO.tv.state) && !IDLE.has(S(INFO.tv.state)));
+  // screens placed in the house plan (rooms[].screens)
+  for (const f of FLOORS) for (const r of f.rooms) for (const sc of r.screens ?? [])
+    tv(floorEls[f.id].dyn, sc.x, sc.y, known(sc.entity) && !IDLE.has(S(sc.entity)), { entity: sc.entity, name: sc.name, room: r.id, rot: sc.rot, scale: sc.scale });
 
 }
 
@@ -619,16 +624,19 @@ function steam(parent, x, y) {
   el("path", { d: "M0 0 q 10 -15 0 -30 q -10 -15 0 -30" }, g);
   el("path", { d: "M20 0 q 10 -15 0 -30 q -10 -15 0 -30" }, g);
 }
-function tv(parent, x, y, lit) {
-  const g = el("g", { transform: `translate(${x} ${y})`, class: "tv" + (lit ? " lit" : "") }, parent);
+/** A TV or monitor seen from above: drawn against a wall, facing into the room. opts: entity, name, room id,
+ *  rot (degrees; 0 = on a left wall facing right, -90 = on a bottom wall facing up), scale */
+function tv(parent, x, y, lit, opts = {}) {
+  const entity = opts.entity ?? INFO.tv.state, label = (opts.name ?? "Televize").toLowerCase(), roomId = opts.room ?? "obyvak";
+  const g = el("g", { transform: `translate(${x} ${y}) rotate(${opts.rot ?? 0}) scale(${opts.scale ?? 1})`, class: "tv" + (lit ? " lit" : "") }, parent);
   if (lit) el("ellipse", { cx: 80, cy: 0, rx: 130, ry: 150, class: "tv-glow" }, g);
   el("rect", { x: 0, y: -85, width: 24, height: 170, rx: 4, class: "tv-body" }, g);
   el("rect", { x: 24, y: -76, width: 5, height: 152, class: "tv-screen" }, g);
   const t = el("text", { x: 48, y: 0, class: "tv-label", transform: "rotate(-90 48 0)" }, g);
-  t.textContent = lit ? "televize ✦" : "televize";
-  el("title", {}, g).textContent = lit ? "Televize běží" : "Televize";
+  t.textContent = lit ? `${label} ✦` : label;
+  el("title", {}, g).textContent = lit ? `${opts.name ?? "Televize"} běží` : (opts.name ?? "Televize");
   el("rect", { x: -10, y: -95, width: 80, height: 190, class: "hit" }, g);
-  g.addEventListener("click", (e) => { e.stopPropagation(); const o = roomOf((x) => x.id === "obyvak"); openThing("tv", INFO.tv.state, o?.f, o?.r); });
+  g.addEventListener("click", (e) => { e.stopPropagation(); const o = roomOf((x) => x.id === roomId); openThing("tv", entity, o?.f, o?.r); });
 }
 function tree(parent, x, y, lit) {
   const g = el("g", { transform: `translate(${x} ${y})`, class: "xmas" + (lit ? " lit" : "") }, parent);
@@ -857,7 +865,7 @@ $("#sheet-body").addEventListener("click", (e) => {
   else if (act === "switch") call("switch", "toggle", id);
   else if (act === "cover") call("cover", svc, id);
   else if (act === "vent") call("script", "zaluzie_preset_dolu", id, { tilt: 75 });
-  else if (act === "tv") call("media_player", svc, INFO.tv.state, svc === "volume_mute" ? { is_volume_muted: b.dataset.mute === "true" } : undefined);
+  else if (act === "tv") call("media_player", svc, b.dataset.id || INFO.tv.state, svc === "volume_mute" ? { is_volume_muted: b.dataset.mute === "true" } : undefined);
   else if (act === "kelvin") call("light", "turn_on", id, { color_temp_kelvin: Number(b.dataset.k) });
   else if (act === "rgb") call("light", "turn_on", id, { rgb_color: b.dataset.rgb.split(",").map(Number) });
   else if (act === "room") { const o = roomOf((x) => x.id === b.dataset.room); if (o) openSheet(o.f, o.r); }
