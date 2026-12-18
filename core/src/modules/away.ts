@@ -88,7 +88,11 @@ export async function suggestions() {
     if (BY_HAND(raw)) return;
     const conf = JSON.stringify(raw ?? {});
     if (DECOR.test(`${e} ${name}`)) return void out.push({ entity_id: e, name, state: s.state, reason: "dekorace podle rozvrhu" });
-    if (TALKS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "mluví v domě" });
+    // one level into the scripts it runs (a "morning message" script that speaks)
+    let speaks = TALKS.test(conf);
+    if (!speaks) for (const id of new Set([...conf.matchAll(/"script\.([a-z0-9_]+)"/g)].map((m) => m[1]).filter((x) => x !== "turn_on")))
+      if (TALKS.test(JSON.stringify(await client.req2(`/api/config/script/config/${id}`).catch(() => null) ?? {}))) { speaks = true; break; }
+    if (speaks) return void out.push({ entity_id: e, name, state: s.state, reason: "mluví v domě" });
     if (SCHEDULE.test(conf) && LIGHTS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "zapíná světla nebo zásuvky podle času" });
   }));
   return out.sort((a, b) => a.reason.localeCompare(b.reason) || a.name.localeCompare(b.name, "cs"));
