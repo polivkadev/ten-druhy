@@ -871,7 +871,7 @@ $("#sheet-body").addEventListener("click", (e) => {
   else if (act === "switch") call("switch", "toggle", id);
   else if (act === "cover") call("cover", svc, id);
   else if (act === "vent") call("script", "zaluzie_preset_dolu", id, { tilt: 75 });
-  else if (act === "tv") call("media_player", svc, b.dataset.id || INFO.tv.state, svc === "volume_mute" ? { is_volume_muted: b.dataset.mute === "true" } : undefined);
+  else if (act === "tv") call("media_player", svc, b.dataset.id || INFO.tv?.state, svc === "volume_mute" ? { is_volume_muted: b.dataset.mute === "true" } : undefined);
   else if (act === "kelvin") call("light", "turn_on", id, { color_temp_kelvin: Number(b.dataset.k) });
   else if (act === "rgb") call("light", "turn_on", id, { rgb_color: b.dataset.rgb.split(",").map(Number) });
   else if (act === "room") { const o = roomOf((x) => x.id === b.dataset.room); if (o) openSheet(o.f, o.r); }

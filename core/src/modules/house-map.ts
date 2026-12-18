@@ -63,7 +63,7 @@ export function allowedActions(h: HouseData, floors = h.FLOORS): Record<string, 
   for (const f of floors) for (const r of f.rooms) { lights.push(...(r.lights || []).map((l: any) => l.id)); covers.push(...(r.covers || [])); switches.push(...(r.switches || [])); }
   const garage = h.INFO.garage?.cover ? [h.INFO.garage.cover] : [];
   const vacuums = [h.ROBOT?.vacuum, h.INFO.rover?.vacuum].filter(Boolean) as string[];
-  // TVs and monitors: the INFO.tv one and every room's screens [{entity, name, x, y, vertical, scale}]
+  // TVs and monitors: every room's screens [{entity, name, x, y, rot, scale}] (and an older INFO.tv)
   const tv = [...(h.INFO.tv?.state ? [h.INFO.tv.state] : []), ...floors.flatMap((f) => f.rooms.flatMap((r: any) => (r.screens || []).map((sc: any) => sc.entity)))];
   return {
     "light.toggle": lights, "light.turn_on": lights, "light.turn_off": lights,
