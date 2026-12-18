@@ -20,6 +20,7 @@ Jádro Toho druhého jen směruje dotazy, spouští agenty a vede záznamy. Vše
 | Homelab | Pevné kontroly jen pro čtení (web, porty, disk, Docker, stavy v Home Assistantu) každých pár minut; `homelab_status`; zpráva na WhatsApp, když se něco rozbije nebo vrátí. |
 | Balíky | E-maily o zásilkách (přes jakýkoli poštovní nástroj) → seznam balíků (`packages_list`), očekávané doručení v kalendáři, zpráva na WhatsApp, když balík čeká na vyzvednutí. |
 | Školní jídelna | Jídelníček ze Strava.cz (`school_lunch`): jídla po dnech, co je objednané, alergeny. |
+| Škola OnLine | Škola OnLine rodiče (`school_online`): zprávy ze školy, úkoly, hodnocení, platby, rozvrh. Každých 30 min kontroluje novinky a pošle je na WhatsApp (zprávy ze školy shrne agent). Plní denní panel na mapě a přehled Škola. |
 | Hodiny | Aktuální datum a čas. |
 | Ukázkový dům, ukázkový model | Na vyzkoušení. |
 

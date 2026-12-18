@@ -477,11 +477,20 @@ function todayHtml(t) {
     p.status === "ready_for_pickup" ? `k vyzvednutí${p.until ? ` do ${esc(dayWord(p.until))}` : ""}` : p.when ? `${esc(dayWord(p.when))}` : "na cestě",
     `<div class="row-sub">${p.status === "ready_for_pickup" && p.place ? `📍 ${esc(p.place)} · ` : ""}<button type="button" class="link-btn" data-picked="${esc(p.key)}">Už ho máme</button></div>`)));
   if (t.lunch) html += sec(`Oběd ve škole${t.lunch.who ? ` (${esc(t.lunch.who)})` : ""}${t.lunch.day !== "today" ? `, ${esc(dayWord(t.lunch.day))}` : ""}`, t.lunch.meals.map((m) => row(esc(m.name), m.ordered ? "objednáno" : esc(m.type))));
+  if (t.school) {
+    const s = t.school, rows = [
+      ...s.messages.map((m) => row(`✉️ ${esc(m.title)}`, "nová zpráva", `<div class="row-sub">${esc(m.from)}</div>`)),
+      ...s.homework.map((x) => row(`📝 ${esc(x.task)}`, x.due ? `do ${esc(dayWord(x.due))}` : "", x.subject ? `<div class="row-sub">${esc(x.subject)}</div>` : "")),
+      ...s.payments.map((p) => row(`💳 ${esc(p.title)}`, `${Number(p.amount).toLocaleString("cs-CZ")} Kč`, p.due ? `<div class="row-sub">splatnost ${esc(dayWord(p.due))}</div>` : "")),
+      ...s.special.map((l) => row(`🎒 ${esc(l.subject || l.note || l.kind)}`, `${esc(dayWord(l.day))} ${esc(l.time)}`, `<div class="row-sub">${esc(l.kind)}${l.note && l.note !== l.subject ? ` · ${esc(l.note)}` : ""}</div>`)),
+    ];
+    html += sec(`Škola${s.who ? ` (${esc(s.who)})` : ""}`, rows);
+  }
   html += sec("Připomínky", t.reminders.map((r) => row(esc(r.text), esc(r.time))));
   html += sec("Brzy", t.soon.map((e) => row(`${e.kind === "birthdays" ? "🎂 " : e.kind === "school" ? "🎒 " : e.kind === "events" ? "🗓️ " : "✦ "}${esc(e.title)}`, inDays(e.day),
     e.until ? `<div class="row-sub">${esc(dayWord(e.day))} – ${esc(dayWord(e.until))}</div>` : "")));
   if (t.broken?.length) html += sec("Homelab", t.broken.map((b) => row(`⚠️ ${esc(b.name)}`, "", `<div class="row-sub">${esc(b.detail)}</div>`)));
-  if (!t.events.length && !t.packages.length && !t.notices.length && !t.reminders.length && !t.lunch) html += `<p class="sub">Nic zvláštního, klidný den.</p>`;
+  if (!t.events.length && !t.packages.length && !t.notices.length && !t.reminders.length && !t.lunch && !t.school) html += `<p class="sub">Nic zvláštního, klidný den.</p>`;
   if (t.awayAvailable && !t.away) html += `<p class="away-off"><button type="button" class="link-btn" data-away="on">🧳 Jedeme pryč</button></p>`;
   return html;
 }

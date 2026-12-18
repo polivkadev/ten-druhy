@@ -5,6 +5,7 @@ import { pageAgents, pageRules, pagePersonas } from "/admin/pages-brain.js";
 import { pageTools, pageReminders } from "/admin/pages-abilities.js";
 import { pageChannels, pageWhatsapp, pageHooks } from "/admin/pages-connect.js";
 import { pageNotifications, pageHouse, pagePackages } from "/admin/pages-house.js";
+import { pageSchool } from "/admin/pages-school.js";
 
 const $app = document.getElementById("app");
 // Leftover English strings from modules and the server get the Czech dictionary
@@ -22,8 +23,10 @@ applyTheme();
 const themeNow = () => document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
 // ---------- navigation ----------
+// Dashboards sit on top; the admin pages fold away under "Administration" while you look at a dashboard
+const DASHBOARDS = () => [["map", L("Map", "Mapa"), () => mapOn], ["school", L("School", "Škola"), () => schoolOn]];
 const NAV = () => [
-  { group: "", items: [["map", L("Map", "Mapa")], ["home", L("Overview", "Přehled")]] },
+  { group: "", items: [["home", L("Overview", "Přehled")]] },
   { group: L("Brain", "Mozek"), items: [["agents", L("Agents", "Agenti")], ["rules", L("Who answers", "Kdo odpovídá")], ["personas", L("Personality", "Osobnost")]] },
   { group: L("Abilities", "Schopnosti"), items: [["tools", L("Tools", "Nástroje")], ["reminders", L("Reminders", "Připomínky")]] },
   { group: L("Connections", "Spojení"), items: [["channels", L("Channels", "Kanály")], ["whatsapp", "WhatsApp", "sub"], ["hooks", L("Webhooks", "Webhooky"), "sub"]] },
@@ -32,20 +35,44 @@ const NAV = () => [
 ];
 // old addresses keep working
 const ALIAS = { try: "home", traces: "home", custom: "tools/custom", endpoints: "hooks", profile: "backup" };
-let attention = 0, mapOn = false;
+let attention = 0, mapOn = false, schoolOn = false;
+const isDashboard = (page) => DASHBOARDS().some(([id, , on]) => id === page && on());
+// the admin fold: always open on an admin page; on a dashboard closed unless opened by hand this session
+const adminFold = () => { try { return sessionStorage.getItem("td-admin-open"); } catch { return null; } };
+const adminOpenFor = (page) => !isDashboard(page) || adminFold() === "1";
+function setAdminOpen(side, open) {
+  const btn = side?.querySelector(".admintoggle"), box = side?.querySelector(".adminnav");
+  if (!btn || !box) return;
+  btn.setAttribute("aria-expanded", String(open));
+  box.hidden = !open;
+}
+const navLink = (page) => ([id, name, cls]) => h("a", { href: `#${id}`, class: [page === id ? "on" : "", cls ?? ""].join(" ").trim() || null, "aria-current": page === id ? "page" : null },
+  name, id === "modules" && attention ? h("span", { class: "badge", title: L("Modules that need setup", "Moduly, které chtějí nastavit") }, attention) : null);
 
 function shell(page, content) {
   const full = page === "map";
   const layout = h("div", { class: `layout${full ? " drawer" : ""}` });
   const close = () => layout.classList.remove("menu-open");
+  const dash = DASHBOARDS().filter(([, , on]) => on());
+  const groups = NAV().map((g) => h("div", { class: "navgroup" }, g.group ? h("span", {}, g.group) : null, g.items.map(navLink(page))));
+  let admin = groups;
+  if (dash.length) {
+    const open = adminOpenFor(page);
+    const toggle = h("button", { type: "button", class: "admintoggle", "aria-expanded": String(open), "aria-controls": "adminnav",
+      onclick: (e) => { const side = e.currentTarget.closest(".side"), now = e.currentTarget.getAttribute("aria-expanded") !== "true"; setAdminOpen(side, now); try { sessionStorage.setItem("td-admin-open", now ? "1" : "0"); } catch {} } },
+      h("span", {}, L("Administration", "Správa")),
+      attention ? h("span", { class: "badge", title: L("Modules that need setup", "Moduly, které chtějí nastavit") }, attention) : null,
+      h("span", { class: "chev", "aria-hidden": "true" }));
+    const box = h("div", { class: "adminnav", id: "adminnav" }, groups);
+    box.hidden = !open;
+    admin = [h("div", { class: "navgroup dashboards" }, h("span", {}, L("Dashboards", "Přehledy")), dash.map(navLink(page))), h("div", { class: "admin" }, toggle, box)];
+  }
   layout.append(
     h("button", { type: "button", class: "menu-toggle", "aria-label": L("Menu", "Menu"), onclick: () => layout.classList.toggle("menu-open") }, h("span"), h("span"), h("span")),
     h("div", { class: "menu-shade", onclick: close }),
     h("nav", { class: "side", "aria-label": L("Sections", "Sekce"), onclick: (e) => { if (e.target.closest("a")) close(); } },
       h("a", { class: "brand", href: "#" }, h("span", { class: "ring", "aria-hidden": "true" }), "Ten druhý"),
-      NAV().map((g) => h("div", { class: "navgroup" }, g.group ? h("span", {}, g.group) : null,
-        g.items.filter(([id]) => id !== "map" || mapOn).map(([id, name, cls]) => h("a", { href: `#${id}`, class: [page === id ? "on" : "", cls ?? ""].join(" ").trim() || null, "aria-current": page === id ? "page" : null },
-          name, id === "modules" && attention ? h("span", { class: "badge", title: L("Modules that need setup", "Moduly, které chtějí nastavit") }, attention) : null)))),
+      admin,
       h("div", { class: "foot" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); logout(); } }, L("Sign out", "Odhlásit")))),
     h("main", { class: full ? "full" : null }, content),
     !full && S.prefs.chat !== false ? chatBubble() : null);
@@ -448,7 +475,7 @@ async function pageDocs(_render, name) {
 }
 
 // ---------- router ----------
-const ROUTES = { map: pageMap, home: pageHome, traces: traceDetail, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, reminders: pageReminders,
+const ROUTES = { map: pageMap, school: pageSchool, home: pageHome, traces: traceDetail, agents: pageAgents, rules: pageRules, personas: pagePersonas, tools: pageTools, reminders: pageReminders,
   channels: pageChannels, whatsapp: pageWhatsapp, hooks: pageHooks, notifications: pageNotifications, packages: pagePackages, house: pageHouse, users: pageUsers, modules: pageModules, interface: pageInterface, backup: pageBackup, docs: pageDocs };
 let proxyChecked = false, prefsLoaded = false;
 async function render() {
@@ -462,13 +489,19 @@ async function render() {
   const mods = await api("GET", "/v1/modules").catch(() => []);
   const on = new Set(mods.filter((m) => m.enabled).map((m) => m.id));
   mapOn = mods.length ? on.has("house-map") : true;
+  schoolOn = on.has("school-online");
   attention = mods.filter((m) => on.has(m.id) && m.missing?.length).length;
   let [page, ...rest] = (location.hash.slice(1) || (mapOn ? "map" : "home")).split("/");
   if (ALIAS[page] && !(page === "traces" && rest[0])) { const [p2, ...r2] = ALIAS[page].split("/"); page = p2; rest = r2.length ? r2 : rest; }
   const arg = rest.join("/");
   const fn = ROUTES[page] ?? pageHome;
   const navPage = page === "traces" ? "home" : page === "tools" ? "tools" : page in ROUTES ? page : "home";
-  if (page === "map" && $app.querySelector("iframe.housemap")) { $app.querySelector(".layout")?.classList.remove("menu-open"); $app.querySelectorAll(".side a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#map")); return; }
+  if (page === "map" && $app.querySelector("iframe.housemap")) {
+    $app.querySelector(".layout")?.classList.remove("menu-open");
+    $app.querySelectorAll(".side a").forEach((a) => { const on = a.getAttribute("href") === "#map"; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    setAdminOpen($app.querySelector(".side"), adminOpenFor("map"));
+    return;
+  }
   if (page !== "map") $app.replaceChildren(shell(navPage, h("p", { class: "muted" }, L("Loading…", "Načítám…"))));
   try {
     const content = await fn(render, arg || undefined);

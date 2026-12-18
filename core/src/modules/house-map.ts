@@ -212,6 +212,26 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
       } catch { /* the canteen is down: leave it out */ }
     }
   }
+  // Škola OnLine: homework still to do, payments not paid, messages from school in the last day, unusual lessons
+  let school: any = null;
+  if (on.has("school-online")) {
+    const cfg = app!.registry.config(app!.registry.get("school-online")!);
+    if (cfg.username && cfg.password) {
+      try {
+        const { overview } = await import("./school-online.ts");
+        const o = await overview(cfg);
+        const nextDay = evening ? tomorrow : today;
+        school = {
+          who: o.who,
+          homework: o.homework.filter((x) => !x.done).map((x) => ({ subject: x.subject, task: x.task, due: x.due ? localDay(new Date(x.due)) : null })),
+          payments: o.payments.map((x) => ({ title: x.title, amount: x.amount, due: x.due.slice(0, 10) })),
+          messages: o.messages.filter((m) => Date.now() - Date.parse(m.date) < 24 * 3600e3).map((m) => ({ from: m.from, title: m.title })),
+          special: o.days.filter((d) => d.date === nextDay).flatMap((d) => d.lessons.filter((l) => l.kind).map((l) => ({ day: d.date === today ? "today" : "tomorrow", time: l.from, subject: l.subject, kind: l.kind, note: l.note }))),
+        };
+        if (!school.homework.length && !school.payments.length && !school.messages.length && !school.special.length) school = null;
+      } catch { /* Škola OnLine is down: leave it out */ }
+    }
+  }
   // what's waiting (notifications) and today's reminders
   const kinds = new Map<string, any>(((app!.registry.get("notifications") ? app!.registry.config(app!.registry.get("notifications")!).kinds : []) as any[] ?? []).map((k) => [k.id, k]));
   const notices = (on.has("notifications") ? app!.settings.get("notifications.active", [] as any[]) : []).map((a: any) => ({ name: kinds.get(a.kind)?.name ?? a.kind, message: a.message, color: kinds.get(a.kind)?.color ?? null }));
@@ -230,7 +250,7 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   if (isAdmin && on.has("homelab")) broken = (app!.store("homelab").get<{ results: any[] }>("state", "last")?.results ?? []).filter((r) => !r.ok).map((r) => ({ name: r.name, detail: r.detail }));
   let away: { on: boolean; since: string | null } | null = null;
   if (on.has("away")) { const { awayState } = await import("./away.ts"); const a = awayState(); away = { on: a.on, since: a.since }; }
-  const facts = { events, packages, lunch, notices, reminders, soon, broken, away: away?.on ? { since: away.since } : undefined };
+  const facts = { events, packages, lunch, school, notices, reminders, soon, broken, away: away?.on ? { since: away.since } : undefined };
   return { ...facts, awayAvailable: !!away, evening, summary: await summarize(facts, evening) };
 }
 

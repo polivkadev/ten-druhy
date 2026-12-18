@@ -20,6 +20,7 @@ The core of Ten druhý only routes requests, runs agents and keeps records. Ever
 | Homelab | Fixed read-only checks (web, ports, disk, Docker, Home Assistant states) every few minutes; `homelab_status`; WhatsApp alerts when something breaks or comes back. |
 | Packages | Shipping e-mails (through any mail tool) → a list of packages (`packages_list`), expected deliveries in a calendar, a WhatsApp message when one is ready for pickup. |
 | School lunch | The Strava.cz canteen menu (`school_lunch`): meals by day, what's ordered, allergens. |
+| Škola OnLine | A parent's Škola OnLine (`school_online`): messages from school, homework, marks, payments, timetable. Checks every 30 min and tells a person on WhatsApp about anything new (school messages summed up by the agent). Feeds the map's day panel and the School dashboard. |
 | Clock | The current date and time. |
 | Demo house, Demo model | For trying the app. |
 
