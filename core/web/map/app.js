@@ -460,6 +460,7 @@ function todayHtml(t) {
   const row = (name, val = "", extra = "") => `<div class="row"><span class="name">${name}</span><span class="val">${val}</span></div>${extra}`;
   const heading = t.evening ? "Dnes večer a zítra" : "Dnes";
   let html = `<h3>${heading}</h3><p class="sub">${new Date().toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}</p>`;
+  if (t.away) html += `<div class="away-on"><span>🧳 Režim pryč${t.away.since ? ` od ${esc(new Date(t.away.since).toLocaleDateString("cs-CZ", { weekday: "short", day: "numeric", month: "numeric" }))}` : ""}</span><button type="button" class="link-btn" data-away="off">Jsme doma</button></div>`;
   if (t.summary) html += `<p class="today-sum">${esc(t.summary)}</p>`;
   const evToday = t.events.filter((e) => e.day === "today"), evTomorrow = t.events.filter((e) => e.day === "tomorrow");
   const span = (e) => e.until ? `do ${esc(dayWord(e.until))}` : e.allDay ? "celý den" : esc(e.time);
@@ -475,6 +476,7 @@ function todayHtml(t) {
     e.until ? `<div class="row-sub">${esc(dayWord(e.day))} – ${esc(dayWord(e.until))}</div>` : "")));
   if (t.broken?.length) html += sec("Homelab", t.broken.map((b) => row(`⚠️ ${esc(b.name)}`, "", `<div class="row-sub">${esc(b.detail)}</div>`)));
   if (!t.events.length && !t.packages.length && !t.notices.length && !t.reminders.length && !t.lunch) html += `<p class="sub">Nic zvláštního, klidný den.</p>`;
+  if (t.awayAvailable && !t.away) html += `<p class="away-off"><button type="button" class="link-btn" data-away="on">🧳 Jedeme pryč</button></p>`;
   return html;
 }
 /** The button's label: the most important thing right now */
@@ -696,6 +698,18 @@ function agendaHtml() {
 }
 $("#status").addEventListener("click", (e) => { if (e.target.closest("#cal-open")) openAgenda(); });
 // "Už ho máme": mark a package picked up, from the today panel (side box or sheet)
+// away mode: "Jedeme pryč" / "Jsme doma"
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest?.("[data-away]");
+  if (!b) return;
+  const on = b.dataset.away === "on";
+  if (on && !confirm("Zapnout režim pryč? Vypne stromeček a další věci a upozornění nebude Echo hlásit.")) return;
+  b.disabled = true; const label = b.textContent; b.textContent = "…";
+  const r = await fetch(BASE + "/api/away", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (r?.ok) { toast(on ? "Režim pryč zapnutý. Šťastnou cestu!" : "Vítejte doma, vše je zpátky."); if (d.failed?.length) toast(`Nepovedlo se: ${d.failed.join(", ")}`); loadToday(); }
+  else { b.disabled = false; b.textContent = label; toast(r?.status === 403 ? "Na tohle nemáš oprávnění." : d.error || "Nepovedlo se."); }
+});
 document.addEventListener("click", async (e) => {
   const b = e.target.closest?.("[data-picked]");
   if (!b) return;

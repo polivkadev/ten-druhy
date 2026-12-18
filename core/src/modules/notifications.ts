@@ -76,13 +76,19 @@ async function showRing(c: Record<string, unknown>) {
   if (!ring) return;
   const list = active(), top = list[list.length - 1];
   const k = top && kinds(c).find((x) => x.id === top.kind);
+  const { awayNotifications } = await import("./away.ts");
+  if (k && awayNotifications() !== "normal") { await ha("light", "turn_off", { entity_id: ring }); return; } // nobody home to see it
   if (k) await ha("light", "turn_on", { entity_id: ring, rgb_color: k.color, brightness_pct: Number(c.ringBrightness ?? 60) });
   else await ha("light", "turn_off", { entity_id: ring });
 }
 
 async function say(c: Record<string, unknown>, message: string, kind?: Kind): Promise<string> {
   if (!message || quiet(c)) return "quiet";
-  if (c.satellite && (await present(c))) {
+  // away mode: nobody's home to hear it; push it to the phone (if this kind may be pushed) or keep quiet
+  const { awayNotifications } = await import("./away.ts");
+  const awayMode = awayNotifications();
+  if (awayMode === "silent") return "away";
+  if (c.satellite && awayMode === "normal" && (await present(c))) {
     await ha("assist_satellite", "announce", { entity_id: c.satellite, message, preannounce: false });
     return "announced";
   }

@@ -227,8 +227,10 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   // homelab problems, for admins only
   let broken: any[] = [];
   if (isAdmin && on.has("homelab")) broken = (app!.store("homelab").get<{ results: any[] }>("state", "last")?.results ?? []).filter((r) => !r.ok).map((r) => ({ name: r.name, detail: r.detail }));
-  const facts = { events, packages, lunch, notices, reminders, soon, broken };
-  return { ...facts, evening, summary: await summarize(facts, evening) };
+  let away: { on: boolean; since: string | null } | null = null;
+  if (on.has("away")) { const { awayState } = await import("./away.ts"); const a = awayState(); away = { on: a.on, since: a.since }; }
+  const facts = { events, packages, lunch, notices, reminders, soon, broken, away: away?.on ? { since: away.since } : undefined };
+  return { ...facts, awayAvailable: !!away, evening, summary: await summarize(facts, evening) };
 }
 
 /** One or two sentences about the day from the announcer's model, called directly (no turn in Activity); cached until the facts change */
@@ -331,6 +333,12 @@ async function serve(req: Request, server: import("bun").Server, base: string, c
     const b = await req.json().catch(() => ({})) as { key?: string };
     try { const { markPickedUp } = await import("./packages.ts"); markPickedUp({ key: b.key }); summaryCache = null; return json({ ok: true }); }
     catch (e) { return json({ error: (e as Error).message }, 404); }
+  }
+  if (path === "api/away" && req.method === "POST") {
+    if (!canControl(req, config)) return json({ error: "Na tohle nemáš oprávnění." }, 403);
+    const b = await req.json().catch(() => ({})) as { on?: boolean };
+    try { const { setAway } = await import("./away.ts"); const r = await setAway(!!b.on, req.headers.get("remote-name") ?? req.headers.get("remote-user") ?? "mapa"); summaryCache = null; return json(r); }
+    catch (e) { return json({ error: (e as Error).message }, 400); }
   }
   if (path === "api/today") {
     const proxied = !!process.env.TD_PROXY_SECRET && req.headers.get("x-td-proxy") === process.env.TD_PROXY_SECRET;

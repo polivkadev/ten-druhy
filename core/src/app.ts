@@ -23,10 +23,11 @@ import { Store } from "./store.ts";
 import homelab from "./modules/homelab.ts";
 import packages from "./modules/packages.ts";
 import schoolLunch from "./modules/school-lunch.ts";
+import away from "./modules/away.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch, homelab, packages, schoolLunch];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch, homelab, packages, schoolLunch, away];
 
 /** store(moduleId): the module's own records in SQLite (state, not settings: not in backups) */
 export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[]; store(module: string): Store }
