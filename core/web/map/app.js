@@ -584,7 +584,6 @@ function drawDyn() {
   if (showDone("dishwasher")) doneSeal(dynG, 760, 640, "hotovo", ["dishwasher"]);
   if (on(INFO.hob.power) && running("hob")) steam(dynG, 810, 380);
   tree(dynG, 62, 78, on("switch.obyvak_stromecek"));
-  if (INFO.tv?.state) tv(dynG, 14, 534, known(INFO.tv.state) && !IDLE.has(S(INFO.tv.state)));
   // screens placed in the house plan (rooms[].screens)
   for (const f of FLOORS) for (const r of f.rooms) for (const sc of r.screens ?? [])
     tv(floorEls[f.id].dyn, sc.x, sc.y, known(sc.entity) && !IDLE.has(S(sc.entity)), { entity: sc.entity, name: sc.name, room: r.id, rot: sc.rot, scale: sc.scale });
@@ -627,7 +626,7 @@ function steam(parent, x, y) {
 /** A TV or monitor seen from above: drawn against a wall, facing into the room. opts: entity, name, room id,
  *  rot (degrees; 0 = on a left wall facing right, -90 = on a bottom wall facing up), scale */
 function tv(parent, x, y, lit, opts = {}) {
-  const entity = opts.entity ?? INFO.tv.state, label = (opts.name ?? "Televize").toLowerCase(), roomId = opts.room ?? "obyvak";
+  const entity = opts.entity ?? INFO.tv?.state, label = (opts.name ?? "Televize").toLowerCase(), roomId = opts.room ?? "obyvak";
   const rot = Number(opts.rot ?? 0), k = Number(opts.scale ?? 1);
   const g = el("g", { transform: `translate(${x} ${y}) rotate(${rot})`, class: "tv" + (lit ? " lit" : "") }, parent);
   const body = el("g", { transform: `scale(${k})` }, g); // the screen scales; its label stays readable
@@ -788,7 +787,10 @@ function openSheet(f, r, refresh = false) {
     html += `</div>`;
   }
 
-  const facts = (r.info || []).map(infoBlock).join("");
+  // screens in this room: a row each, tap opens its card
+  const screenRows = (r.screens ?? []).map((sc) => { const v = S(sc.entity), a = A(sc.entity), isOn = known(sc.entity) && !IDLE.has(v);
+    return `<div class="row clickable" data-act="screen" data-id="${esc(sc.entity)}" data-floor="${f.id}" data-room="${r.id}"><span class="name">${esc(sc.name ?? name(sc.entity))}</span><span class="val">${isOn ? (v === "paused" ? "pauza" : "zapnutá") + (a.source ? ` · ${esc(a.source)}` : "") : "vypnutá"}</span></div>`; }).join("");
+  const facts = screenRows + (r.info || []).map(infoBlock).join("");
   if (facts) html += `<div class="facts">${facts}</div>`;
   body.innerHTML = html;
   if (!refresh) $("#sheet").hidden = false;
@@ -890,6 +892,7 @@ $("#sheet-body").addEventListener("click", (e) => {
     picked.clear(); pickedFloor = null; openRobot(true);
   }
   else if (act === "rover") call("vacuum", svc, INFO.rover.vacuum);
+  else if (act === "screen") { const o = roomOf((x) => x.id === b.dataset.room); openThing("tv", id, o?.f, o?.r); }
   else if (act === "garage") {
     if (svc !== "stop_cover" && !confirm(svc === "open_cover" ? "Otevřít garáž?" : "Zavřít garáž?")) return;
     call("cover", svc, INFO.garage.cover);

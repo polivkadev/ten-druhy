@@ -308,6 +308,8 @@ select.pick { font: inherit; font-family: var(--hand); font-size: 22px; color: v
 .btn.sm { min-width: 40px; height: 38px; padding: 0 8px; border-radius: 19px; }
 .facts h4 { font-size: 22px; margin-top: 10px; }
 .facts .row { min-height: 36px; padding: 3px 0; }
+.row.clickable { cursor: pointer; }
+.row.clickable:hover .name { text-decoration: underline; }
 .facts .row .val { font-size: 21px; }
 .btn.vent { font-size: 20px; }
 .covers { grid-template-columns: 1fr; }
