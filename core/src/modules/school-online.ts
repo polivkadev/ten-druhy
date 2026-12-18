@@ -170,10 +170,11 @@ async function tellMessage(config: Cfg, m: Message) {
   if (!number || !config.summarize) return tell(config, `${header}\n\n${m.text.slice(0, 1500)}`);
   const prompt = `[Automaticky ze Školy OnLine, ne ode mě] Přišla nová zpráva ze školy${config.who ? ` (${config.who})` : ""}.\n` +
     `Od: ${m.from}\nKdy: ${new Date(m.date).toLocaleString("cs-CZ")}\nPředmět: ${m.title}\n${m.attachments.length ? `Přílohy: ${m.attachments.join(", ")}\n` : ""}\n${m.text.slice(0, 4000)}\n\n` +
-    `Shrň mi ji česky ve 2–4 krátkých větách: o co jde, kdy, co je potřeba přinést, zaplatit nebo udělat a do kdy. Nic si nevymýšlej. ` +
+    `Začni přesně řádkem „${header}“, pak prázdný řádek a pak mi ji shrň česky ve 2–4 krátkých větách: o co jde, kdy, co je potřeba přinést, zaplatit nebo udělat a do kdy. Nic si nevymýšlej. ` +
     `Když je tam konkrétní termín akce, zeptej se, jestli ho mám dát do kalendáře. Když jde jen o informaci bez úkolu, řekni to jednou větou.`;
   const res = await app!.engine.turn({ channel: "whatsapp", text: prompt, user: String(config.notify), session: number, context: { jid: `${number}@s.whatsapp.net` } });
-  if (res.answer) await tell(config, `${header}\n\n${res.answer}`);
+  // a sync agent answers here (an async one delivers to the chat by itself); the answer starts with the header
+  if (res.answer) await tell(config, res.answer.startsWith("📚") ? res.answer : `${header}\n\n${res.answer}`);
 }
 
 export async function poll(config: Cfg) {
