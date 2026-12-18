@@ -85,6 +85,12 @@ function lunchPanel(lunch) {
     dayName(d.date), d.meals.some((m) => m.ordered) ? null : L("Nothing ordered", "Nic objednáno"))));
 }
 
+/** Days off with the same name (Vánoční prázdniny on each weekday) → one range each */
+function offRanges(off) {
+  const out = [];
+  for (const d of off) { const last = out.find((r) => r.title === d.title); if (last) last.to = d.date; else out.push({ title: d.title, from: d.date, to: d.date }); }
+  return out;
+}
 /** When the next school day is: its hours if it's within two days, otherwise "back to school on …" */
 function nextTile(next) {
   if (!next) return h("div", { class: "tile" }, h("b", {}, L("Day off", "Volno")), h("span", {}, L("no school in the next 3 weeks", "škola v dalších 3 týdnech není")));
@@ -115,7 +121,7 @@ export async function pageSchool(render) {
     pageHead(`${L("School", "Škola")}${who ? ` · ${who}` : ""}${kid?.className ? ` (${kid.className})` : ""}`,
       L(`Škola OnLine at a glance. Updated ${ago(o.at)}.`, `Škola OnLine na jeden pohled. Aktualizováno ${ago(o.at)}.`), { actions: refresh }),
     h("div", { class: "school" },
-      o.off?.length ? h("div", { class: "notice info" }, o.off.slice(0, 3).map((d, i) => `${i ? " · " : ""}${dayName(d.date, true)}: ${d.title}`)) : null,
+      o.off?.length ? h("div", { class: "notice info" }, offRanges(o.off).map((r, i) => `${i ? " · " : ""}🎄 ${r.title}: ${dayName(r.from)}${r.to !== r.from ? ` – ${dayName(r.to)}` : ""}`)) : null,
       o.errors?.length ? h("div", { class: "notice" }, L("Some parts didn't load: ", "Něco se nenačetlo: "), o.errors.join("; ")) : null,
       h("div", { class: "glance" },
         h("a", { class: `tile${todo.length ? " warn" : ""}`, href: "#school" }, h("b", {}, todo.length), h("span", {}, L("homework to do", "úkolů k udělání"))),
