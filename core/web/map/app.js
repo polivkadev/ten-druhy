@@ -74,10 +74,14 @@ const WEATHER = {
   lightning: "bouřky", "lightning-rainy": "bouřka s deštěm", partlycloudy: "polojasno", pouring: "liják",
   rainy: "déšť", snowy: "sněžení", "snowy-rainy": "déšť se sněhem", sunny: "slunečno", windy: "větrno", "windy-variant": "větrno",
 };
-const MACHINE = { run: "běží", pause: "pauza", stop: "stojí" };
+const MACHINE = { run: "běží", active: "běží", pause: "pauza", stop: "stojí", idle: "stojí" };
+// a machine running: SmartThings says "run", LocalThings "active"
+const RUN = new Set(["run", "active"]);
 const PHASE = {
   wash: "praní", rinse: "máchání", spin: "ždímání", drying: "sušení", finish: "hotovo", pre_wash: "předpírka",
   weight_sensing: "vážení prádla", cooling: "chlazení", wrinkle_prevent: "proti mačkání", delay_wash: "odložený start",
+  prewash: "předpírka", weightsensing: "vážení prádla", laundrysensing: "vážení prádla", delaywash: "odložený start", aidrying: "sušení",
+  airwashing: "osvěžení", dryingwithdooropen: "sušení", predrain: "vypouštění", sanitizing: "hygiena", steaming: "pára", idle: "",
   air_wash: "osvěžení", ai_wash: "praní", ai_rinse: "máchání", ai_spin: "ždímání", freeze_protection: "ochrana před mrazem", none: "",
 };
 const HC = {
@@ -560,7 +564,7 @@ function drawDyn() {
 
   // machines doing something
   const dynG = floorEls.prizemi.dyn;
-  // finished: dishwasher says "finished", washer/dryer stay "run" with the phase "finish" until the door opens
+  // finished: dishwasher says "finished", washer/dryer stay "run"/"active" with the phase "finish" until the door opens
   const finishedAt = (k) => {
     const i = INFO[k];
     const e = k === "dishwasher" ? st[i.state] : st[i.phase];
@@ -569,7 +573,7 @@ function drawDyn() {
     return done[k] ?? null; // a run that ended without the finish phase (server noticed run → stop)
   };
   const showDone = (k) => { const t = finishedAt(k); return t && Date.now() - t < 2 * 3600e3 && !((dismissed[k] ?? 0) > t); };
-  const running = (k) => S(INFO[k].state) === "run" && !showDone(k) && !stale(INFO[k]);
+  const running = (k) => RUN.has(S(INFO[k].state)) && !showDone(k) && !stale(INFO[k]);
   if (running("washer") || running("dryer")) bubbles(dynG, 60, 900);
   if (running("dishwasher")) bubbles(dynG, 805, 640);
   // just finished: a flashing seal for 2 hours, until it starts again, or until someone taps it
@@ -780,7 +784,7 @@ function openSheet(f, r, refresh = false) {
 
 /** A machine that says it's running, but should have finished hours ago: its integration stopped sending updates */
 function stale(i) {
-  if (!i?.end || !known(i.end) || !["run", "pause"].includes(S(i.state))) return false;
+  if (!i?.end || !known(i.end) || !(RUN.has(S(i.state)) || S(i.state) === "pause")) return false;
   const end = Date.parse(S(i.end));
   return !isNaN(end) && Date.now() - end > 2 * 3600e3;
 }
@@ -789,7 +793,7 @@ function machine(i) {
   if (!known(i.state)) return `<div class="row"><span class="name">${i.name}</span><span class="muted">nedostupné</span></div>`;
   if (stale(i)) return `<div class="row" style="flex-wrap:wrap"><span class="name">${i.name}</span><span class="muted">stav neznámý</span><span class="muted" style="flex-basis:100%">Hlásí „běží“, ale měla skončit ${esc(new Date(S(i.end)).toLocaleString("cs-CZ", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}; data se neaktualizují.</span></div>`;
   const finished = i.phase && S(i.phase) === "finish";
-  const running = (s === "run" || s === "pause") && !finished;
+  const running = (RUN.has(s) || s === "pause") && !finished;
   const label = finished ? "hotovo ✓" : (MACHINE[s] ?? HC[s] ?? s) + (i.phase && PHASE[S(i.phase)] ? ` – ${PHASE[S(i.phase)]}` : "");
   let html = `<div class="row" style="flex-wrap:wrap"><span class="name">${i.name}</span><span class="val">${esc(label)}</span>`;
   if (running && i.progress && known(i.progress)) html += `<div class="bar"><i style="width:${Number(S(i.progress))}%"></i></div>`;

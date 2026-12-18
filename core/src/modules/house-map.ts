@@ -261,8 +261,9 @@ function trackDone(entity_id: string, oldS?: string, newS?: string) {
   if (INFO.dishwasher?.state === entity_id && newS === "finished" && oldS !== "finished") broadcast({ type: "done", machine: "dishwasher", done, dismissed });
   for (const k of MACHINES) {
     if (INFO[k]?.state !== entity_id) continue;
-    if (newS === "run") delete done[k];
-    else if (oldS === "run" && newS && newS !== "pause") { done[k] = Date.now(); broadcast({ type: "done", machine: k, done, dismissed }); }
+    const run = (x?: string) => x === "run" || x === "active"; // SmartThings / LocalThings
+    if (run(newS)) delete done[k];
+    else if (run(oldS) && newS && newS !== "pause") { done[k] = Date.now(); broadcast({ type: "done", machine: k, done, dismissed }); }
   }
 }
 
