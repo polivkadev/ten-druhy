@@ -148,7 +148,7 @@ export async function overview(config: Cfg, fresh = false): Promise<Overview> {
   const today = ymd(new Date());
   const [ch, hw, pay, msgs, mk, days] = await Promise.all([
     safe(() => kids(config), []), safe(() => homework(config), []), safe(() => payments(config), []),
-    safe(() => messages(config, { days: 30 }), []), safe(() => marksBySubject(config), { marks: [] as Mark[], subjects: [] as SubjectMarks[] }), safe(() => timetable(config, today, ago(-7)), []),
+    safe(() => messages(config, { days: 30 }), []), safe(() => marksBySubject(config), { marks: [] as Mark[], subjects: [] as SubjectMarks[] }), safe(() => timetable(config, today, ago(-21)), []),
   ]);
   const data: Overview = {
     at: new Date().toISOString(), who: config.who ? String(config.who) : null, children: ch,

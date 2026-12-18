@@ -85,6 +85,15 @@ function lunchPanel(lunch) {
     dayName(d.date), d.meals.some((m) => m.ordered) ? null : L("Nothing ordered", "Nic objednáno"))));
 }
 
+/** When the next school day is: its hours if it's within two days, otherwise "back to school on …" */
+function nextTile(next) {
+  if (!next) return h("div", { class: "tile" }, h("b", {}, L("Day off", "Volno")), h("span", {}, L("no school in the next 3 weeks", "škola v dalších 3 týdnech není")));
+  const n = Math.round((new Date(next.date + "T12:00") - new Date(ymd(new Date()) + "T12:00")) / 864e5);
+  const hours = `${next.lessons[0].from}–${next.lessons[next.lessons.length - 1].to}`;
+  if (n <= 1) return h("div", { class: "tile" }, h("b", {}, hours), h("span", {}, `${dayName(next.date)} ${L("at school", "ve škole")}`));
+  return h("div", { class: "tile" }, h("b", {}, dayName(next.date)), h("span", {}, L(`back to school (${n} days), ${hours}`, `zase do školy (za ${n} dní), ${hours}`)));
+}
+
 export async function pageSchool(render) {
   style();
   let o;
@@ -112,9 +121,9 @@ export async function pageSchool(render) {
         h("a", { class: `tile${todo.length ? " warn" : ""}`, href: "#school" }, h("b", {}, todo.length), h("span", {}, L("homework to do", "úkolů k udělání"))),
         h("div", { class: `tile${unpaid ? " warn" : ""}` }, h("b", {}, unpaid ? kc(unpaid) : "0 Kč"), h("span", {}, L("to pay", "k zaplacení"))),
         h("div", { class: "tile" }, h("b", {}, recentMsgs.length), h("span", {}, L("messages this week", "zpráv za týden"))),
-        h("div", { class: "tile" }, h("b", {}, next ? `${next.lessons[0].from}–${next.lessons[next.lessons.length - 1].to}` : "–"), h("span", {}, next ? `${dayName(next.date)} ${L("at school", "ve škole")}` : L("no school soon", "škola zatím ne")))),
+        nextTile(next)),
       h("div", { class: "sgrid" },
-        timetablePanel(o.days),
+        timetablePanel(o.days.slice(0, 5)),
         panel(L("Homework", "Úkoly"), todo.length ? L(`${todo.length} to do`, `${todo.length} k udělání`) : null,
           todo.length ? todo.map((x) => row(x.task, x.due ? `${L("by", "do")} ${dayName(x.due)}` : "", x.subject || null))
             : h("p", { class: "hint" }, L("Nothing to do.", "Nic k udělání.")),
