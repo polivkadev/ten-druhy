@@ -151,7 +151,7 @@ async function loadAgenda() {
   const day0 = new Date(); day0.setHours(0, 0, 0, 0);
   const out: Ev[] = [];
   for (const [cal, kind] of data().CALENDARS ?? []) {
-    const days = kind === "events" ? 2 : kind === "birthdays" ? 7 : 240;
+    const days = kind === "events" ? 14 : kind === "birthdays" ? 7 : 240;
     const end = new Date(day0.getTime() + days * 864e5);
     try {
       const list = await (await haRest(`/api/calendars/${cal}?start=${day0.toISOString()}&end=${end.toISOString()}`)).json() as any[];
@@ -167,6 +167,12 @@ async function loadAgenda() {
 const localDay = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
 const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
 const evDay = (e: Ev) => (e.allDay ? e.start.slice(0, 10) : localDay(new Date(e.start)));
+/** The last day an event covers (an all-day event's end date is exclusive) */
+const evLastDay = (e: Ev) => {
+  if (!e.allDay) return localDay(new Date(Date.parse(e.end) - 1));
+  const d = new Date(`${e.end.slice(0, 10)}T12:00:00`); d.setDate(d.getDate() - 1); return localDay(d);
+};
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
 let summaryCache: { key: string; text: string; at: number } | null = null;
 
 async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
@@ -175,8 +181,13 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   const on = new Set(app!.settings.enabledModules());
   // events: what's still ahead today; in the evening also tomorrow
   // package entries in the calendar have their own section below
-  const events = agenda.filter((e) => e.kind === "events" && !e.summary.startsWith("📦") && ((evDay(e) === today && (e.allDay || Date.parse(e.end) > now.getTime())) || (evening && evDay(e) === tomorrow)))
-    .map((e) => ({ title: e.summary, day: evDay(e) === today ? "today" : "tomorrow", time: e.allDay ? null : new Date(e.start).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), allDay: e.allDay }));
+  // (a trip that started earlier and is still going counts as today)
+  const family = agenda.filter((e) => e.kind === "events" && !e.summary.startsWith("📦"));
+  const ongoing = (e: Ev) => evDay(e) <= today && evLastDay(e) >= today && (e.allDay || Date.parse(e.end) > now.getTime());
+  const multi = (e: Ev) => evLastDay(e) > evDay(e);
+  const events = family.filter((e) => ongoing(e) || (evening && evDay(e) === tomorrow))
+    .map((e) => ({ title: e.summary, day: ongoing(e) ? "today" : "tomorrow", time: e.allDay || evDay(e) < today ? null : new Date(e.start).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), allDay: e.allDay,
+      from: multi(e) ? evDay(e) : undefined, until: multi(e) ? evLastDay(e) : undefined }));
   // packages: waiting for pickup, or arriving today or tomorrow, or on the way
   let packages: any[] = [];
   if (on.has("packages")) {
@@ -207,8 +218,12 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   const reminders = (on.has("reminders") ? app!.settings.get("reminders", [] as any[]) : []).filter((r: any) => r.kind !== "task" && localDay(new Date(r.at)) === today && Date.parse(r.at) > now.getTime())
     .map((r: any) => ({ time: new Date(r.at).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }), text: r.text }));
   // coming up: birthdays this week, holidays and school breaks within two weeks
-  const soon = agenda.filter((e) => (e.kind === "birthdays" && evDay(e) <= plusDays(7)) || ((e.kind === "holidays" || e.kind === "school") && evDay(e) <= plusDays(14)))
-    .map((e) => ({ title: e.summary, kind: e.kind, day: evDay(e), inDays: Math.round((Date.parse(`${evDay(e)}T12:00:00`) - Date.parse(`${today}T12:00:00`)) / 864e5) }));
+  // coming up: family plans that take a whole day or more (trips, holidays away) in the next week, birthdays this
+  // week, public holidays and school breaks within two weeks
+  const soonFamily = family.filter((e) => (e.allDay || multi(e)) && evDay(e) > today && evDay(e) <= plusDays(Number(config.soonDays ?? 7)) && !(evening && evDay(e) === tomorrow));
+  const soon = [...soonFamily, ...agenda.filter((e) => (e.kind === "birthdays" && evDay(e) <= plusDays(7)) || ((e.kind === "holidays" || e.kind === "school") && evDay(e) <= plusDays(14)))]
+    .sort((a, b) => evDay(a).localeCompare(evDay(b)))
+    .map((e) => ({ title: e.summary, kind: e.kind, day: evDay(e), until: multi(e) ? evLastDay(e) : undefined, inDays: daysBetween(today, evDay(e)), lastsDays: multi(e) ? daysBetween(evDay(e), evLastDay(e)) + 1 : undefined }));
   // homelab problems, for admins only
   let broken: any[] = [];
   if (isAdmin && on.has("homelab")) broken = (app!.store("homelab").get<{ results: any[] }>("state", "last")?.results ?? []).filter((r) => !r.ok).map((r) => ({ name: r.name, detail: r.detail }));
@@ -229,7 +244,7 @@ async function summarize(facts: Record<string, unknown>, evening: boolean): Prom
   try {
     const r = await p.provider.chat({ model: agent!.model, tools: [], maxTokens: 160, temperature: 0.4, signal: AbortSignal.timeout(15_000),
       system: "You write the one-line note on the family's house map. Czech, warm and dry, one or two short sentences, at most 30 words. Only what's useful now: the next event, a package to pick up, lunch, what's waiting. Use each package's status exactly: only \"ČEKÁ NA VYZVEDNUTÍ\" means it can be picked up; \"na cestě\" means it hasn't arrived. Never invent anything; if nothing matters, say the day is calm.",
-      messages: [{ role: "user", content: `Today is ${new Date().toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}; tomorrow is ${new Date(Date.now() + 864e5).toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}. ${evening ? "It's evening: mention tomorrow's events if there are any." : "It's daytime: focus on today."} Items in "soon" are inDays days away: only inDays 1 is tomorrow, and mention them only if inDays is 0 or 1.\nFacts: ${JSON.stringify(forAll)}` }] }, p.config);
+      messages: [{ role: "user", content: `Today is ${new Date().toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}; tomorrow is ${new Date(Date.now() + 864e5).toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}. ${evening ? "It's evening: mention tomorrow's events if there are any." : "It's daytime: focus on today."} Items in "soon" are inDays days away: only inDays 1 is tomorrow. Mention them if inDays is 0 or 1; family plans (kind \"events\", e.g. a trip, with until = the last day) also up to inDays 3, because people need to get ready. An event in \"events\" with from/until is a multi-day one already under way.\nFacts: ${JSON.stringify(forAll)}` }] }, p.config);
     const text = String(r.text ?? "").trim();
     if (text) summaryCache = { key, text, at: Date.now() };
     return text || null;
@@ -512,6 +527,7 @@ const houseMap: Module = {
     controlGroups: { label: "Proxy groups that may control (Remote-Groups)", type: "json", default: ["family", "admins"] },
     channel: { label: "Channel for questions asked on the map", type: "string", default: "map" },
     eveningFrom: { label: "From which hour the today panel looks at tomorrow", type: "number", default: 17 },
+    soonDays: { label: "How many days ahead the today panel shows family plans (trips, days off)", type: "number", default: 7 },
     lunchUntil: { label: "Until which hour it shows today's school lunch", type: "number", default: 14 },
   },
   tools: () => (app && haReady ? vacuumTools() : []),

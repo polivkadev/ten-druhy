@@ -462,15 +462,17 @@ function todayHtml(t) {
   let html = `<h3>${heading}</h3><p class="sub">${new Date().toLocaleDateString("cs-CZ", { weekday: "long", day: "numeric", month: "long" })}</p>`;
   if (t.summary) html += `<p class="today-sum">${esc(t.summary)}</p>`;
   const evToday = t.events.filter((e) => e.day === "today"), evTomorrow = t.events.filter((e) => e.day === "tomorrow");
-  html += sec("Program", evToday.map((e) => row(esc(e.title), e.allDay ? "celý den" : esc(e.time))));
-  if (t.evening) html += sec("Zítra", evTomorrow.map((e) => row(esc(e.title), e.allDay ? "celý den" : esc(e.time))));
+  const span = (e) => e.until ? `do ${esc(dayWord(e.until))}` : e.allDay ? "celý den" : esc(e.time);
+  html += sec("Program", evToday.map((e) => row(esc(e.title), span(e))));
+  if (t.evening) html += sec("Zítra", evTomorrow.map((e) => row(esc(e.title), span(e))));
   html += sec("Čeká", t.notices.map((n) => row(`<i class="dot" style="background:rgb(${(n.color ?? [128, 128, 128]).join(",")})"></i>${esc(n.name)}`, "", n.message ? `<div class="row-sub">${esc(n.message)}</div>` : "")));
   html += sec("Balíky", t.packages.map((p) => row(`📦 ${esc(p.shop ?? "Balík")}`,
     p.status === "ready_for_pickup" ? `k vyzvednutí${p.until ? ` do ${esc(dayWord(p.until))}` : ""}` : p.when ? `${esc(dayWord(p.when))}` : "na cestě",
     `<div class="row-sub">${p.status === "ready_for_pickup" && p.place ? `📍 ${esc(p.place)} · ` : ""}<button type="button" class="link-btn" data-picked="${esc(p.key)}">Už ho máme</button></div>`)));
   if (t.lunch) html += sec(`Oběd ve škole${t.lunch.who ? ` (${esc(t.lunch.who)})` : ""}${t.lunch.day !== "today" ? `, ${esc(dayWord(t.lunch.day))}` : ""}`, t.lunch.meals.map((m) => row(esc(m.name), m.ordered ? "objednáno" : esc(m.type))));
   html += sec("Připomínky", t.reminders.map((r) => row(esc(r.text), esc(r.time))));
-  html += sec("Brzy", t.soon.map((e) => row(`${e.kind === "birthdays" ? "🎂 " : e.kind === "school" ? "🎒 " : "✦ "}${esc(e.title)}`, inDays(e.day))));
+  html += sec("Brzy", t.soon.map((e) => row(`${e.kind === "birthdays" ? "🎂 " : e.kind === "school" ? "🎒 " : e.kind === "events" ? "🗓️ " : "✦ "}${esc(e.title)}`, inDays(e.day),
+    e.until ? `<div class="row-sub">${esc(dayWord(e.day))} – ${esc(dayWord(e.until))}</div>` : "")));
   if (t.broken?.length) html += sec("Homelab", t.broken.map((b) => row(`⚠️ ${esc(b.name)}`, "", `<div class="row-sub">${esc(b.detail)}</div>`)));
   if (!t.events.length && !t.packages.length && !t.notices.length && !t.reminders.length && !t.lunch) html += `<p class="sub">Nic zvláštního, klidný den.</p>`;
   return html;
