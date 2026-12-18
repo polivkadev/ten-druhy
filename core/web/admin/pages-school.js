@@ -121,7 +121,7 @@ export async function pageSchool(render) {
     pageHead(`${L("School", "Škola")}${who ? ` · ${who}` : ""}${kid?.className ? ` (${kid.className})` : ""}`,
       L(`Škola OnLine at a glance. Updated ${ago(o.at)}.`, `Škola OnLine na jeden pohled. Aktualizováno ${ago(o.at)}.`), { actions: refresh }),
     h("div", { class: "school" },
-      o.off?.length ? h("div", { class: "notice info" }, offRanges(o.off).map((r, i) => `${i ? " · " : ""}🎄 ${r.title}: ${dayName(r.from)}${r.to !== r.from ? ` – ${dayName(r.to)}` : ""}`)) : null,
+      o.off?.length ? h("div", { class: "notice info" }, offRanges(o.off).map((r, i) => `${i ? " · " : ""}${/vánoč/i.test(r.title) ? "🎄" : "🏖️"} ${r.title}: ${dayName(r.from)}${r.to !== r.from ? ` – ${dayName(r.to)}` : ""}`)) : null,
       o.errors?.length ? h("div", { class: "notice" }, L("Some parts didn't load: ", "Něco se nenačetlo: "), o.errors.join("; ")) : null,
       h("div", { class: "glance" },
         h("a", { class: `tile${todo.length ? " warn" : ""}`, href: "#school" }, h("b", {}, todo.length), h("span", {}, L("homework to do", "úkolů k udělání"))),
