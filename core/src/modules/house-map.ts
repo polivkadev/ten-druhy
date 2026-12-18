@@ -223,7 +223,8 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
         const nextDay = evening ? tomorrow : today;
         school = {
           who: o.who,
-          homework: o.homework.filter((x) => !x.done).map((x) => ({ subject: x.subject, task: x.task, due: x.due ? localDay(new Date(x.due)) : null })),
+          // homework is done before its due day: show it only while there's still time (due tomorrow or later)
+          homework: o.homework.filter((x) => !x.done && (!x.due || localDay(new Date(x.due)) > today)).map((x) => ({ subject: x.subject, task: x.task, due: x.due ? localDay(new Date(x.due)) : null })),
           payments: o.payments.map((x) => ({ title: x.title, amount: x.amount, due: x.due.slice(0, 10) })),
           messages: o.messages.filter((m) => Date.now() - Date.parse(m.date) < 24 * 3600e3).map((m) => ({ from: m.from, title: m.title })),
           special: o.days.filter((d) => d.date === nextDay).flatMap((d) => d.lessons.filter((l) => l.kind).map((l) => ({ day: d.date === today ? "today" : "tomorrow", time: l.from, subject: l.subject, kind: l.kind, note: l.note }))),

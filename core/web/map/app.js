@@ -480,7 +480,7 @@ function todayHtml(t) {
   if (t.school) {
     const s = t.school, rows = [
       ...s.messages.map((m) => row(`✉️ ${esc(m.title)}`, "nová zpráva", `<div class="row-sub">${esc(m.from)}</div>`)),
-      ...s.homework.map((x) => row(`📝 ${esc(x.task)}`, x.due ? `do ${esc(dayWord(x.due))}` : "", x.subject ? `<div class="row-sub">${esc(x.subject)}</div>` : "")),
+      ...s.homework.map((x) => row(`📝 ${esc(x.task)}`, x.due ? (x.due === dayKey(new Date(Date.now() + 864e5)) ? "na zítra" : `do ${esc(dayWord(x.due))}`) : "", x.subject ? `<div class="row-sub">${esc(x.subject)}</div>` : "")),
       ...s.payments.map((p) => row(`💳 ${esc(p.title)}`, `${Number(p.amount).toLocaleString("cs-CZ")} Kč`, p.due ? `<div class="row-sub">splatnost ${esc(dayWord(p.due))}</div>` : "")),
       ...s.special.map((l) => row(`🎒 ${esc(l.subject || l.note || l.kind)}`, `${esc(dayWord(l.day))} ${esc(l.time)}`, `<div class="row-sub">${esc(l.kind)}${l.note && l.note !== l.subject ? ` · ${esc(l.note)}` : ""}</div>`)),
     ];

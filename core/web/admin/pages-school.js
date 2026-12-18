@@ -89,7 +89,10 @@ export async function pageSchool(render) {
   catch (e) { return [pageHead(L("School", "Škola"), ""), empty(L(`Škola OnLine isn't available: ${e.message}`, `Škola OnLine není k dispozici: ${e.message}`), h("a", { href: "#modules", class: "button" }, L("Open Modules", "Otevřít Moduly")))]; }
   const kid = o.children?.[0];
   const who = o.who || kid?.name || "";
-  const todo = o.homework.filter((x) => !x.done);
+  // homework is done before its due day: "to do" is what's due tomorrow or later; the rest is past
+  const ahead = (x) => !x.due || x.due.slice(0, 10) > ymd(new Date());
+  const todo = o.homework.filter((x) => !x.done && ahead(x));
+  const past = o.homework.filter((x) => !todo.includes(x));
   const unpaid = o.payments.reduce((s, p) => s + p.amount, 0);
   const week = Date.now() - 7 * 864e5;
   const recentMsgs = o.messages.filter((m) => Date.parse(m.date) > week);
@@ -110,8 +113,10 @@ export async function pageSchool(render) {
       h("div", { class: "sgrid" },
         timetablePanel(o.days),
         panel(L("Homework", "Úkoly"), todo.length ? L(`${todo.length} to do`, `${todo.length} k udělání`) : null,
-          o.homework.length ? o.homework.map((x) => row(x.task, x.due ? `${L("by", "do")} ${dayName(x.due)}` : "", [x.subject, x.done ? L("done", "hotovo") : null].filter(Boolean).join(" · "), !x.done && overdue(x.due) ? "late" : null))
-            : h("p", { class: "hint" }, L("No homework.", "Žádné úkoly."))),
+          todo.length ? todo.map((x) => row(x.task, x.due ? `${L("by", "do")} ${dayName(x.due)}` : "", x.subject || null))
+            : h("p", { class: "hint" }, L("Nothing to do.", "Nic k udělání.")),
+          past.length ? h("details", {}, h("summary", { class: "hint" }, L(`Past (${past.length})`, `Proběhlé (${past.length})`)),
+            past.map((x) => row(h("span", { class: "hint" }, x.task), dayName(x.due), x.subject || null))) : null),
         lunchPanel(o.lunch),
         panel(L("Messages", "Zprávy"), L("last 30 days", "posledních 30 dní"),
           o.messages.length ? o.messages.map((m) => h("details", { class: `msg${m.read ? "" : " unread"}` },

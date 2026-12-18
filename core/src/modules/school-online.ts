@@ -192,7 +192,8 @@ export async function poll(config: Cfg) {
   const errors: string[] = [];
   const step = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { errors.push((e as Error).message); } };
   await step(async () => { msgs = await check("messages", await messages(config, { days: 14 }), () => null); });
-  await step(async () => { await check("homework", (await homework(config)).filter((h) => !h.done), (h) => `📝 ${h.child} – úkol${h.subject ? ` (${h.subject})` : ""}${h.due ? `, do ${day(h.due)}` : ""}: ${h.task}`); });
+  // homework that's due today or earlier can't be done in time any more: no point telling
+  await step(async () => { await check("homework", (await homework(config)).filter((h) => !h.done && (!h.due || h.due.slice(0, 10) > ymd(new Date()))), (h) => `📝 ${h.child} – úkol${h.subject ? ` (${h.subject})` : ""}${h.due ? `, do ${day(h.due)}` : ""}: ${h.task}`); });
   await step(async () => { await check("marks", await marks(config, 14), (m) => `🎓 ${m.child} – ${m.subject}: ${m.mark}${m.theme ? ` (${m.theme})` : ""}`); });
   await step(async () => { await check("payments", await payments(config), (p) => p.status === "paid" ? null : `💳 ${p.child} – platba: ${p.title}, ${p.amount.toLocaleString("cs-CZ")} Kč, splatnost ${day(p.due)}`); });
   overviewCache = null;
