@@ -63,7 +63,11 @@ export async function setAway(on: boolean, by: string | null = null) {
 }
 
 // ---------- suggestions for the admin's picker: what an empty house doesn't need ----------
-const TALKS = /"(tts\.[a-z_]+|notify\.[a-z_0-9]+|assist_satellite\.announce|assist_satellite\.start_conversation|ten_druhy\.(notify|announce)|media_player\.play_media)"|alexa|echo_upozorneni|"announce"/i;
+// speaks in the house (Ten druhý's own notifications aren't listed: away mode already keeps them quiet, and phone
+// pushes stay useful on a trip)
+const TALKS = /"(tts\.[a-z_]+|assist_satellite\.(announce|start_conversation)|ten_druhy\.announce|media_player\.play_media|notify\.alexa_media[a-z_0-9]*)"|alexa_media/i;
+// started by someone at home (a button, a voice command, a tag): nothing happens when nobody's there anyway
+const BY_HAND = (conf: any) => { const ts = conf?.triggers ?? conf?.trigger ?? []; return ts.length > 0 && ts.every((t: any) => ["event", "device", "conversation", "tag", "zha_event"].includes(t.trigger ?? t.platform) || /assist_satellite\.|last_removed_notification|_button|tlacitk/.test(JSON.stringify(t))); };
 const SCHEDULE = /"(trigger|platform)":\s*"(time|time_pattern|sun)"/;
 const LIGHTS = /"(light|switch)\.(turn_on|toggle)"|"action":\s*"(light|switch)\./;
 const DECOR = /strom|vánoč|vanoc|christmas|xmas|\btree\b|dekor|svíčk|svick|girland|řetěz|retez|adventn/i;
@@ -80,9 +84,11 @@ export async function suggestions() {
     if ((d === "switch" || d === "light") && DECOR.test(`${e} ${name}`) && !/automatick|aktualizac|update|child_lock|led$/i.test(`${e} ${name}`))
       return void out.push({ entity_id: e, name, state: s.state, reason: "dekorace" });
     if (d !== "automation" || s.state !== "on" || !s.attributes.id) return;
-    const conf = JSON.stringify(await client.req2(`/api/config/automation/config/${encodeURIComponent(String(s.attributes.id))}`).catch(() => null) ?? {});
+    const raw = await client.req2(`/api/config/automation/config/${encodeURIComponent(String(s.attributes.id))}`).catch(() => null);
+    if (BY_HAND(raw)) return;
+    const conf = JSON.stringify(raw ?? {});
     if (DECOR.test(`${e} ${name}`)) return void out.push({ entity_id: e, name, state: s.state, reason: "dekorace podle rozvrhu" });
-    if (TALKS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "mluví nebo posílá upozornění" });
+    if (TALKS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "mluví v domě" });
     if (SCHEDULE.test(conf) && LIGHTS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "zapíná světla nebo zásuvky podle času" });
   }));
   return out.sort((a, b) => a.reason.localeCompare(b.reason) || a.name.localeCompare(b.name, "cs"));
