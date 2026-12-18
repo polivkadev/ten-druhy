@@ -48,6 +48,9 @@ function style() {
 .msg:first-of-type { border-top: 0; }
 .msg .body { white-space: pre-line; color: var(--ink-2); font-size: 14px; padding: 0 0 12px; }
 .msg.unread b::before { content: "● "; color: var(--accent); }
+.avgs { display: flex; flex-wrap: wrap; gap: 6px; }
+.avg { border: 1px solid var(--rule); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--ink-2); }
+.avg b, .mk { font-family: var(--display); color: var(--ink); }
 .meal.ordered { font-weight: 600; }
 .meal.ordered::before { content: "✓ "; color: var(--ok); }
 `));
@@ -126,8 +129,10 @@ export async function pageSchool(render) {
         panel(L("Payments", "Platby"), unpaid ? kc(unpaid) : L("all paid", "vše zaplaceno"),
           o.payments.map((p) => row(p.title, kc(p.amount), `${L("due", "splatnost")} ${dayName(p.due)}`, overdue(p.due) ? "late" : null)),
           o.paid.length ? [h("p", { class: "hint" }, L("Recently paid", "Naposledy zaplaceno")), o.paid.map((p) => row(h("span", { class: "hint" }, p.title), kc(p.amount)))] : null),
-        panel(L("Marks", "Hodnocení"), L("last 30 days", "posledních 30 dní"),
-          o.marks.length ? o.marks.map((m) => row(h("span", {}, h("b", {}, m.mark), " ", m.subject), dayName(m.date), m.theme || null))
-            : h("p", { class: "hint" }, L("No marks recently.", "Poslední dobou žádné hodnocení."))))),
+        panel(L("Marks", "Hodnocení"), o.subjects?.length ? L(`${o.subjects.reduce((n, x) => n + x.count, 0)} this school year`, `${o.subjects.reduce((n, x) => n + x.count, 0)} za letošek`) : null,
+          o.subjects?.length ? h("div", { class: "avgs" }, o.subjects.map((x) => h("span", { class: "avg", title: `${x.subject}: ${x.count}×` }, h("b", {}, x.average || "–"), " ", x.abbrev || x.subject))) : null,
+          o.marks.length ? [h("p", { class: "hint" }, L("Last 30 days", "Posledních 30 dní")), o.marks.map((m) => row(h("span", {}, h("b", { class: "mk" }, m.mark), " ", m.theme || m.subject), dayName(m.date),
+            [m.subject, m.comment ? `„${m.comment}“` : null, m.signed ? null : L("not signed yet", "ještě nepodepsáno")].filter(Boolean).join(" · ")))]
+            : h("p", { class: "hint" }, L("No marks in the last 30 days.", "Za posledních 30 dní žádné hodnocení."))))),
   ];
 }

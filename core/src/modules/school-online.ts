@@ -84,16 +84,27 @@ export async function homework(config: Cfg): Promise<Homework[]> {
   return out;
 }
 
-export interface Mark { id: string; child: string; subject: string; mark: string; theme: string; date: string }
-export async function marks(config: Cfg, daysBack = 30): Promise<Mark[]> {
-  const out: Mark[] = [];
+export interface Mark { id: string; child: string; subject: string; mark: string; theme: string; comment: string; weight: number; date: string; signed: boolean }
+export interface SubjectMarks { child: string; subject: string; abbrev: string; average: string; count: number }
+/** Marks by subject (the API's marks/list comes back empty at some schools; bySubject has them all) */
+export async function marksBySubject(config: Cfg): Promise<{ marks: Mark[]; subjects: SubjectMarks[] }> {
+  const marks: Mark[] = [], subjects: SubjectMarks[] = [];
   for (const c of await kids(config)) {
-    const d = await sol(config, `/api/v1/students/${c.id}/marks/list`, { DateFrom: ago(daysBack), DateTo: ago(-1) });
-    const subjects = new Map<string, string>((d.subjects ?? []).map((s: any) => [String(s.id), String(s.name ?? s.abbrev ?? "")]));
-    for (const m of d.marks ?? []) out.push({ id: String(m.id ?? `${m.markDate}-${m.theme}`), child: c.name, subject: subjects.get(String(m.subjectId)) ?? "",
-      mark: String(m.markText || m.calculatedMarkText || m.verbalEvaluation || ""), theme: String(m.theme ?? ""), date: String(m.markDate ?? "") });
+    const d = await sol(config, `/api/v1/students/${c.id}/marks/bySubject`);
+    for (const s of d.subjects ?? []) {
+      const name = String(s.subject?.name ?? s.subject?.abbrev ?? "");
+      subjects.push({ child: c.name, subject: name, abbrev: String(s.subject?.abbrev ?? ""), average: String(s.averageText ?? ""), count: (s.marks ?? []).length });
+      for (const m of s.marks ?? []) marks.push({ id: String(m.id ?? `${m.markDate}-${m.theme}`), child: c.name, subject: name,
+        mark: String(m.markText || m.calculatedMarkText || ""), theme: plain(m.theme ?? ""), comment: plain(m.verbalEvaluation || m.comment || ""),
+        weight: Number(m.weight) || 0, date: String(m.markDate ?? ""), signed: !!m.signedDate });
+    }
   }
-  return out;
+  marks.sort((a, b) => b.date.localeCompare(a.date));
+  return { marks, subjects };
+}
+export async function marks(config: Cfg, daysBack = 30): Promise<Mark[]> {
+  const from = ago(daysBack);
+  return (await marksBySubject(config)).marks.filter((m) => m.date.slice(0, 10) >= from);
 }
 
 export interface Payment { id: string; child: string; title: string; amount: number; due: string; status: string }
@@ -123,7 +134,7 @@ export async function timetable(config: Cfg, from: string, to: string): Promise<
 
 export interface Overview {
   at: string; who: string | null; children: Child[]; homework: Homework[]; payments: Payment[]; paid: Payment[];
-  messages: Message[]; marks: Mark[]; days: SchoolDay[]; off: { date: string; title: string }[]; errors: string[];
+  messages: Message[]; marks: Mark[]; subjects: SubjectMarks[]; days: SchoolDay[]; off: { date: string; title: string }[]; errors: string[];
 }
 /** A "day" that is only a school event like Vánoční prázdniny or ředitelské volno: no school */
 const isOff = (d: SchoolDay) => d.lessons.length > 0 && d.lessons.every((l) => l.kind && /prázdnin|volno|svátek/i.test(`${l.subject} ${l.note}`));
@@ -137,14 +148,14 @@ export async function overview(config: Cfg, fresh = false): Promise<Overview> {
   const today = ymd(new Date());
   const [ch, hw, pay, msgs, mk, days] = await Promise.all([
     safe(() => kids(config), []), safe(() => homework(config), []), safe(() => payments(config), []),
-    safe(() => messages(config, { days: 30 }), []), safe(() => marks(config, 30), []), safe(() => timetable(config, today, ago(-7)), []),
+    safe(() => messages(config, { days: 30 }), []), safe(() => marksBySubject(config), { marks: [] as Mark[], subjects: [] as SubjectMarks[] }), safe(() => timetable(config, today, ago(-7)), []),
   ]);
   const data: Overview = {
     at: new Date().toISOString(), who: config.who ? String(config.who) : null, children: ch,
     homework: hw.filter((h) => !h.done || Date.parse(h.due) > Date.now() - 2 * 86400e3).sort((a, b) => a.due.localeCompare(b.due)),
     payments: pay.filter((p) => p.status !== "paid").sort((a, b) => a.due.localeCompare(b.due)),
     paid: pay.filter((p) => p.status === "paid").sort((a, b) => b.due.localeCompare(a.due)).slice(0, 5),
-    messages: msgs.slice(0, 15).map((m) => ({ ...m, text: m.text.slice(0, 3000) })), marks: mk.sort((a, b) => b.date.localeCompare(a.date)),
+    messages: msgs.slice(0, 15).map((m) => ({ ...m, text: m.text.slice(0, 3000) })), marks: mk.marks.filter((m) => m.date.slice(0, 10) >= ago(30)), subjects: mk.subjects.filter((x) => x.count),
     days: days.filter((d) => d.lessons.length && !isOff(d)), off: days.filter(isOff).map((d) => ({ date: d.date, title: d.lessons[0].subject || d.lessons[0].note })), errors,
   };
   if (!errors.length || !overviewCache) overviewCache = { at: Date.now(), data, key };
@@ -183,9 +194,9 @@ export async function poll(config: Cfg) {
   const news: string[] = [];
   let msgs: Message[] = [];
   const check = async <T extends { id: string }>(kind: string, items: T[], line: (x: T) => string | null) => {
-    const known = seen(kind);
+    const known = seen(kind), newKind = !store.get("seen", kind);
     const fresh = items.filter((x) => !known.has(x.id));
-    if (!first) for (const x of fresh) { const l = line(x); if (l) news.push(l); }
+    if (!first && !newKind) for (const x of fresh) { const l = line(x); if (l) news.push(l); }
     remember(kind, [...known, ...fresh.map((x) => x.id)]);
     return fresh;
   };
@@ -194,7 +205,8 @@ export async function poll(config: Cfg) {
   await step(async () => { msgs = await check("messages", await messages(config, { days: 14 }), () => null); });
   // homework that's due today or earlier can't be done in time any more: no point telling
   await step(async () => { await check("homework", (await homework(config)).filter((h) => !h.done && (!h.due || h.due.slice(0, 10) > ymd(new Date()))), (h) => `📝 ${h.child} – úkol${h.subject ? ` (${h.subject})` : ""}${h.due ? `, do ${day(h.due)}` : ""}: ${h.task}`); });
-  await step(async () => { await check("marks", await marks(config, 14), (m) => `🎓 ${m.child} – ${m.subject}: ${m.mark}${m.theme ? ` (${m.theme})` : ""}`); });
+  // "marks2": marks from bySubject (the old "marks" list was always empty); a new kind starts silently
+  await step(async () => { await check("marks2", await marks(config, 30), (m) => `🎓 ${m.child} – ${m.subject}: ${m.mark}${m.theme ? ` (${m.theme})` : ""}${m.comment ? ` – „${m.comment}“` : ""}`); });
   await step(async () => { await check("payments", await payments(config), (p) => p.status === "paid" ? null : `💳 ${p.child} – platba: ${p.title}, ${p.amount.toLocaleString("cs-CZ")} Kč, splatnost ${day(p.due)}`); });
   overviewCache = null;
   store.put("seen", "started", new Date().toISOString());
