@@ -628,16 +628,18 @@ function steam(parent, x, y) {
  *  rot (degrees; 0 = on a left wall facing right, -90 = on a bottom wall facing up), scale */
 function tv(parent, x, y, lit, opts = {}) {
   const entity = opts.entity ?? INFO.tv.state, label = (opts.name ?? "Televize").toLowerCase(), roomId = opts.room ?? "obyvak";
-  const g = el("g", { transform: `translate(${x} ${y}) rotate(${opts.rot ?? 0}) scale(${opts.scale ?? 1})`, class: "tv" + (lit ? " lit" : "") }, parent);
-  if (lit) el("ellipse", { cx: 80, cy: 0, rx: 130, ry: 150, class: "tv-glow" }, g);
-  el("rect", { x: 0, y: -85, width: 24, height: 170, rx: 4, class: "tv-body" }, g);
-  el("rect", { x: 24, y: -76, width: 5, height: 152, class: "tv-screen" }, g);
+  const rot = Number(opts.rot ?? 0), k = Number(opts.scale ?? 1);
+  const g = el("g", { transform: `translate(${x} ${y}) rotate(${rot})`, class: "tv" + (lit ? " lit" : "") }, parent);
+  const body = el("g", { transform: `scale(${k})` }, g); // the screen scales; its label stays readable
+  if (lit) el("ellipse", { cx: 80, cy: 0, rx: 130, ry: 150, class: "tv-glow" }, body);
+  el("rect", { x: 0, y: -85, width: 24, height: 170, rx: 4, class: "tv-body" }, body);
+  el("rect", { x: 24, y: -76, width: 5, height: 152, class: "tv-screen" }, body);
+  el("rect", { x: -10, y: -95, width: 80, height: 190, class: "hit" }, body);
   // the label reads along the screen: upright for a screen on a side wall, level for one on a top or bottom wall
-  const rot = Number(opts.rot ?? 0), lrot = rot === 0 ? -90 : -rot;
-  const t = el("text", { x: 48, y: 0, class: "tv-label", transform: `rotate(${lrot} 48 0)` }, g);
+  const lx = 29 * k + 19, lrot = rot === 0 ? -90 : -rot;
+  const t = el("text", { x: lx, y: 0, class: "tv-label", transform: `rotate(${lrot} ${lx} 0)` }, g);
   t.textContent = lit ? `${label} ✦` : label;
   el("title", {}, g).textContent = lit ? `${opts.name ?? "Televize"} běží` : (opts.name ?? "Televize");
-  el("rect", { x: -10, y: -95, width: 80, height: 190, class: "hit" }, g);
   g.addEventListener("click", (e) => { e.stopPropagation(); const o = roomOf((x) => x.id === roomId); openThing("tv", entity, o?.f, o?.r); });
 }
 function tree(parent, x, y, lit) {
