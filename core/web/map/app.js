@@ -632,7 +632,9 @@ function tv(parent, x, y, lit, opts = {}) {
   if (lit) el("ellipse", { cx: 80, cy: 0, rx: 130, ry: 150, class: "tv-glow" }, g);
   el("rect", { x: 0, y: -85, width: 24, height: 170, rx: 4, class: "tv-body" }, g);
   el("rect", { x: 24, y: -76, width: 5, height: 152, class: "tv-screen" }, g);
-  const t = el("text", { x: 48, y: 0, class: "tv-label", transform: "rotate(-90 48 0)" }, g);
+  // the label reads along the screen: upright for a screen on a side wall, level for one on a top or bottom wall
+  const rot = Number(opts.rot ?? 0), lrot = rot === 0 ? -90 : -rot;
+  const t = el("text", { x: 48, y: 0, class: "tv-label", transform: `rotate(${lrot} 48 0)` }, g);
   t.textContent = lit ? `${label} ✦` : label;
   el("title", {}, g).textContent = lit ? `${opts.name ?? "Televize"} běží` : (opts.name ?? "Televize");
   el("rect", { x: -10, y: -95, width: 80, height: 190, class: "hit" }, g);
