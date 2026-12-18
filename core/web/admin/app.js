@@ -286,6 +286,7 @@ function settingField(m, k, spec, value) {
   const v = value ?? spec.default;
   if (spec.type === "boolean") return h("label", { class: "inline" }, h("span", { class: "switch" }, h("input", { id, type: "checkbox", checked: v === true }), h("span", {})), spec.label);
   if (spec.type === "number") return label(h("input", { id, type: "number", value: v ?? "" }));
+  if (spec.entities) return label(entityPicker(id, Array.isArray(v) ? v : [], spec.entities), true);
   if (spec.type === "json") {
     if (Array.isArray(v) && v.every((x) => typeof x === "string")) return label(tagEditor(id, v), true);
     if (v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "string" || x === null)) return label(kvEditor(id, v), true);
@@ -301,6 +302,44 @@ function tagEditor(id, list) {
       h("input", { placeholder: "Add and press Enter", onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { e.preventDefault(); list.push(e.target.value.trim()); draw(); box.querySelector("input").focus(); } } }));
   };
   list = [...list]; box._value = () => list; draw();
+  return box;
+}
+/** A list of Home Assistant entities: chips with names, search by name or id, and suggestions from the module */
+function entityPicker(id, list, opts) {
+  list = [...list];
+  let all = [], sugg = null, suggErr = null, q = "";
+  const byId = () => new Map(all.map((e) => [e.entity_id, e]));
+  const box = h("div", { class: "entpick", id, "data-kind": "entities" });
+  box._value = () => list;
+  const add = (e) => { if (!list.includes(e)) list.push(e); q = ""; draw(); box.querySelector("input")?.focus(); };
+  const stateWord = (st) => st === "on" ? L("on", "zapnuto") : st === "off" ? L("off", "vypnuto") : st;
+  const draw = () => {
+    const m = byId();
+    const chips = h("div", { class: "tags" }, list.map((e, i) => h("span", { class: "tag", title: e },
+      m.get(e)?.name ?? e, m.get(e) ? h("small", { class: "muted" }, ` ${stateWord(m.get(e).state)}`) : null,
+      h("button", { type: "button", "aria-label": `Remove ${e}`, onclick: () => { list.splice(i, 1); draw(); } }, "×"))),
+      h("input", { value: q, placeholder: all.length ? L("Search Home Assistant by name…", "Hledat v Home Assistantu podle názvu…") : L("Loading entities…", "Načítám entity…"), autocomplete: "off",
+        oninput: (ev) => { q = ev.target.value; drawResults(); },
+        onkeydown: (ev) => { if (ev.key === "Enter") { ev.preventDefault(); const first = results()[0]; if (first) add(first.entity_id); else if (/^[a-z_]+\.[a-z0-9_]+$/.test(q.trim())) add(q.trim()); } } }));
+    const res = h("div", { class: "entresults" });
+    const drawResults = () => res.replaceChildren(...results().map((e) => h("button", { type: "button", class: "entres", onclick: () => add(e.entity_id) },
+      h("span", {}, e.name), h("code", {}, e.entity_id), h("small", { class: "muted" }, stateWord(e.state)))));
+    const sug = sugg === null && !suggErr ? (opts.suggest ? h("p", { class: "small muted" }, L("Looking for suggestions…", "Hledám návrhy…")) : null)
+      : suggErr ? h("p", { class: "small muted" }, L("No suggestions: ", "Návrhy nejsou: "), suggErr)
+      : (() => { const left = sugg.filter((x) => !list.includes(x.entity_id)); return left.length ? h("div", { class: "entsugg" }, h("span", { class: "small" }, L("Suggestions from Home Assistant:", "Návrhy z Home Assistantu:")),
+          left.map((x) => h("button", { type: "button", class: "chip", title: `${x.entity_id} · ${x.reason}`, onclick: () => add(x.entity_id) }, `+ ${x.name}`, h("small", { class: "muted" }, ` ${x.reason}`)))) : null; })();
+    box.replaceChildren(chips, res, sug);
+    drawResults();
+    if (q) box.querySelector("input")?.focus();
+  };
+  const results = () => {
+    const t = q.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    if (!t) return [];
+    return all.filter((e) => !list.includes(e.entity_id) && `${e.name} ${e.entity_id}`.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").includes(t)).slice(0, 8);
+  };
+  draw();
+  api("GET", `/v1/m/home-assistant/entities?domains=${(opts.domains ?? []).join(",")}`).then((r) => { all = r; draw(); }).catch(() => {});
+  if (opts.suggest) api("GET", opts.suggest).then((r) => { sugg = r; draw(); }).catch((e) => { suggErr = e.message; draw(); });
   return box;
 }
 function kvEditor(id, obj) {

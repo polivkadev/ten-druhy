@@ -83,6 +83,9 @@ export interface SettingSpec {
   default?: unknown;
   /** Environment variable that fills it when the setting is empty */
   env?: string;
+  /** A list of Home Assistant entities: the admin shows a picker (search by name) limited to these domains, and
+   *  suggestions from `suggest` (a GET route returning [{entity_id, name, state, reason}]) */
+  entities?: { domains?: string[]; suggest?: string };
 }
 
 /** A module's own HTTP endpoint, mounted under /v1/m/<module id>/… (or a custom absolute path) */

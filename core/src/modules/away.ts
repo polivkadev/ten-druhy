@@ -62,6 +62,32 @@ export async function setAway(on: boolean, by: string | null = null) {
   return { ...state, changed: true, done, failed };
 }
 
+// ---------- suggestions for the admin's picker: what an empty house doesn't need ----------
+const TALKS = /"(tts\.[a-z_]+|notify\.[a-z_0-9]+|assist_satellite\.announce|assist_satellite\.start_conversation|ten_druhy\.(notify|announce)|media_player\.play_media)"|alexa|echo_upozorneni|"announce"/i;
+const SCHEDULE = /"(trigger|platform)":\s*"(time|time_pattern|sun)"/;
+const LIGHTS = /"(light|switch)\.(turn_on|toggle)"|"action":\s*"(light|switch)\./;
+const DECOR = /strom|vánoč|vanoc|christmas|xmas|\btree\b|dekor|svíčk|svick|girland|řetěz|retez|adventn/i;
+const KEEP = /alarm|zabezpe|security|kamer|camera|kour|smoke|únik|unik|leak|mráz|mraz|frost|zalévání|zalevani|irrigation/i;
+
+export async function suggestions() {
+  const chosen = new Set(list(cfg().turnOff));
+  const client = await ha();
+  const states = await client.states();
+  const out: { entity_id: string; name: string; state: string; reason: string }[] = [];
+  await Promise.all(states.map(async (s) => {
+    const e = s.entity_id, d = domainOf(e), name = String(s.attributes.friendly_name ?? e);
+    if (chosen.has(e) || KEEP.test(`${e} ${name}`)) return;
+    if ((d === "switch" || d === "light") && DECOR.test(`${e} ${name}`) && !/automatick|aktualizac|update|child_lock|led$/i.test(`${e} ${name}`))
+      return void out.push({ entity_id: e, name, state: s.state, reason: "dekorace" });
+    if (d !== "automation" || s.state !== "on" || !s.attributes.id) return;
+    const conf = JSON.stringify(await client.req2(`/api/config/automation/config/${encodeURIComponent(String(s.attributes.id))}`).catch(() => null) ?? {});
+    if (DECOR.test(`${e} ${name}`)) return void out.push({ entity_id: e, name, state: s.state, reason: "dekorace podle rozvrhu" });
+    if (TALKS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "mluví nebo posílá upozornění" });
+    if (SCHEDULE.test(conf) && LIGHTS.test(conf)) return void out.push({ entity_id: e, name, state: s.state, reason: "zapíná světla nebo zásuvky podle času" });
+  }));
+  return out.sort((a, b) => a.reason.localeCompare(b.reason) || a.name.localeCompare(b.name, "cs"));
+}
+
 const away: Module = {
   id: "away",
   name: "Away mode",
@@ -69,8 +95,8 @@ const away: Module = {
   category: "home",
   help: "When you leave for a trip, away mode turns off the entities you list (the Christmas tree and its schedule, automations that talk to you at home…) and remembers which of them were on. Notifications aren't spoken in the empty house: they go to the phone instead, or nowhere. Coming home turns back on exactly what was on before. Switch it on the map, or say \"jedeme pryč\" / \"jsme doma\" to the assistant (voice or WhatsApp). An optional input_boolean mirrors it so your own Home Assistant automations can check it.",
   settings: {
-    turnOff: { label: "Turn off while away (entity ids)", type: "json", default: [], help: "Automations, switches, lights… e.g. [\"automation.tree_schedule\", \"switch.christmas_tree\"]. Only those that were on are turned back on." },
-    turnOn: { label: "Turn on while away (entity ids)", type: "json", default: [], help: "e.g. a presence simulation automation; turned off again when you're back." },
+    turnOff: { label: "Turn off while away", type: "json", default: [], entities: { domains: ["automation", "switch", "light", "input_boolean", "fan", "media_player", "climate", "siren"], suggest: "/v1/m/away/suggest" }, help: "Automations, switches, lights… e.g. [\"automation.tree_schedule\", \"switch.christmas_tree\"]. Only those that were on are turned back on." },
+    turnOn: { label: "Turn on while away", type: "json", default: [], entities: { domains: ["automation", "switch", "light", "input_boolean", "fan"] }, help: "e.g. a presence simulation automation; turned off again when you're back." },
     notifications: { label: "Notifications while away", type: "string", default: "push", help: "push (not spoken, sent to the phone as when nobody's in the room), silent (only remembered), normal." },
     helper: { label: "Mirror to (input_boolean.…)", type: "string", default: "", help: "Optional: on while away, for your own automations." },
   },
@@ -86,6 +112,7 @@ const away: Module = {
     },
   }],
   routes: [
+    { method: "GET", path: "/suggest", auth: "admin", handle: async () => { try { return Response.json(await suggestions()); } catch (e) { return Response.json({ error: (e as Error).message }, { status: 400 }); } } },
     { method: "GET", path: "/status", auth: "admin", handle: async () => Response.json({ ...awayState(), log: store().values("log", { limit: 10 }) }) },
     { method: "POST", path: "/set", auth: "admin", handle: async (req) => {
       const b = await req.json().catch(() => ({})) as { on?: boolean };

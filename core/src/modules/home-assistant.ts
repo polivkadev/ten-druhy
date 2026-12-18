@@ -252,6 +252,16 @@ const homeAssistant: Module = {
       },
     },
   ],
+  routes: [{
+    // for entity pickers in the admin: every entity (or of some domains) with its name and state
+    method: "GET", path: "/entities", auth: "admin", async handle(req, ctx) {
+      const domains = (new URL(req.url).searchParams.get("domains") ?? "").split(",").filter(Boolean);
+      const states = await haClient(ctx.config).states();
+      return Response.json(states.filter((s) => !domains.length || domains.includes(s.entity_id.split(".")[0]))
+        .map((s) => ({ entity_id: s.entity_id, name: s.attributes.friendly_name ?? s.entity_id, state: s.state }))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), "cs")));
+    },
+  }],
 };
 
 export default homeAssistant;
