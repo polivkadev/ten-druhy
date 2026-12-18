@@ -569,7 +569,7 @@ function drawDyn() {
     return done[k] ?? null; // a run that ended without the finish phase (server noticed run → stop)
   };
   const showDone = (k) => { const t = finishedAt(k); return t && Date.now() - t < 2 * 3600e3 && !((dismissed[k] ?? 0) > t); };
-  const running = (k) => S(INFO[k].state) === "run" && !showDone(k);
+  const running = (k) => S(INFO[k].state) === "run" && !showDone(k) && !stale(INFO[k]);
   if (running("washer") || running("dryer")) bubbles(dynG, 60, 900);
   if (running("dishwasher")) bubbles(dynG, 805, 640);
   // just finished: a flashing seal for 2 hours, until it starts again, or until someone taps it
@@ -778,9 +778,16 @@ function openSheet(f, r, refresh = false) {
   if (!refresh) $("#sheet").hidden = false;
 }
 
+/** A machine that says it's running, but should have finished hours ago: its integration stopped sending updates */
+function stale(i) {
+  if (!i?.end || !known(i.end) || !["run", "pause"].includes(S(i.state))) return false;
+  const end = Date.parse(S(i.end));
+  return !isNaN(end) && Date.now() - end > 2 * 3600e3;
+}
 function machine(i) {
   const s = S(i.state);
   if (!known(i.state)) return `<div class="row"><span class="name">${i.name}</span><span class="muted">nedostupné</span></div>`;
+  if (stale(i)) return `<div class="row" style="flex-wrap:wrap"><span class="name">${i.name}</span><span class="muted">stav neznámý</span><span class="muted" style="flex-basis:100%">Hlásí „běží“, ale měla skončit ${esc(new Date(S(i.end)).toLocaleString("cs-CZ", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}; data se neaktualizují.</span></div>`;
   const finished = i.phase && S(i.phase) === "finish";
   const running = (s === "run" || s === "pause") && !finished;
   const label = finished ? "hotovo ✓" : (MACHINE[s] ?? HC[s] ?? s) + (i.phase && PHASE[S(i.phase)] ? ` – ${PHASE[S(i.phase)]}` : "");
