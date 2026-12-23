@@ -510,20 +510,42 @@ const vacuumTools = (): Tool[] => {
   return [
     {
       name: "vacuum_clean",
-      description: "Send the robot vacuum to clean rooms. Pass the rooms exactly as the person named them, e.g. [\"obývák\", \"chodba\", \"koupelna\"] or [\"u Elenky\", \"ložnice\"]; no rooms = the whole floor it's on. It picks the matching rooms on the floor whose map the robot has loaded and says if a room is on the other floor.",
+      description: "Send the robot vacuum to clean rooms. Pass the rooms exactly as the person named them, e.g. [\"obývák\", \"chodba\", \"koupelna\"] or [\"u Elenky\", \"ložnice\"]; no rooms = the whole floor it's on. It picks the matching rooms on the floor whose map the robot has loaded. When the person says the robot is on another floor (\"robot je nahoře\"), or all the rooms are on another floor and the robot isn't in its dock, it switches to that floor's map first.",
       kind: "write" as const,
-      parameters: { type: "object", properties: { rooms: { type: "array", items: { type: "string" }, description: "room names as said" } } },
+      parameters: { type: "object", properties: { rooms: { type: "array", items: { type: "string" }, description: "room names as said" }, floor: { type: "string", description: "only when the person says where the robot is now, e.g. \"patro\", \"nahoře\", \"přízemí\", \"dole\"" } } },
       async run(args: Record<string, unknown>) {
-        const map = (await stateOf(robot.map)) ?? "";
+        let map = (await stateOf(robot.map)) ?? "";
         const wanted = Array.isArray(args.rooms) ? args.rooms.map(String) : [];
-        const r = resolveRooms(data(), map, wanted);
+        let r = resolveRooms(data(), map, wanted);
+        // The loaded map lags when the robot is carried to another floor (it relocalizes only once it moves), so
+        // switch the map when the person says where it is, or when every room is on one other floor and the robot
+        // isn't sitting in its dock (the dock pins it to its floor).
+        const floors = (data().FLOORS ?? []) as any[];
+        const said = args.floor ? fold(String(args.floor)) : "";
+        const ALIAS: Record<string, RegExp> = { up: /nahor|patr|horn|upstairs|first/, down: /dol|prizem|spodn|downstairs|ground/ };
+        const byWord = said ? floors.find((f) => fold(f.name) === said || fold(f.id) === said)
+          ?? (ALIAS.up.test(said) ? floors[floors.length - 1] : ALIAS.down.test(said) ? floors[0] : undefined) : undefined;
+        let target = byWord && fold(byWord.name) !== fold(map) ? byWord : undefined;
+        if (!target && !said && wanted.length && (r.elsewhere.length || r.unknown.length)) {
+          const fits = floors.filter((f) => fold(f.name) !== fold(map)).filter((f) => { const x = resolveRooms(data(), f.name, wanted); return !x.elsewhere.length && !x.unknown.length && x.areas.length; });
+          const docked = /charging|docking|emptying|washing|drying/.test((await stateOf(robot.status)) ?? "");
+          if (fits.length === 1 && !docked) target = fits[0];
+        }
+        if (target && args.dryRun) return { started: false, dryRun: true, wouldSwitchTo: target.name, ...resolveRooms(data(), target.name, wanted) };
+        if (target && robot.map) {
+          await callHa("select", "select_option", { entity_id: robot.map, option: target.name });
+          for (let i = 0; i < 20 && fold((await stateOf(robot.map)) ?? "") !== fold(target.name); i++) await Bun.sleep(500);
+          map = (await stateOf(robot.map)) ?? target.name;
+          if (fold(map) !== fold(target.name)) return { started: false, error: `couldn't switch the robot to the ${target.name} map`, loadedMap: map };
+          r = resolveRooms(data(), map, wanted);
+        }
         if (r.elsewhere.length || r.unknown.length) return { started: false, loadedMap: r.floor, notOnThisFloor: r.elsewhere, notFound: r.unknown, roomsHere: r.rooms,
           note: "The robot can only clean the floor it's on. Say which rooms couldn't be cleaned and why; start nothing unless the person agrees to clean just the rest." };
         const areas = wanted.length ? r.areas : r.all;
         if (!areas.length) return { started: false, error: "no cleanable rooms found", loadedMap: r.floor };
         if (args.dryRun) return { started: false, dryRun: true, floor: r.floor, rooms: r.rooms, areas };
         await callHa("vacuum", "clean_area", { entity_id: robot.vacuum, cleaning_area_id: areas });
-        return { started: true, floor: r.floor, rooms: wanted.length ? r.rooms : "whole floor", areas };
+        return { started: true, floor: r.floor, rooms: wanted.length ? r.rooms : "whole floor", areas, ...(target ? { switchedMap: true } : {}) };
       },
     },
     {
