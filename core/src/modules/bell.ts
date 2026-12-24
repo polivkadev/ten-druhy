@@ -34,9 +34,30 @@ async function ha(domain: string, service: string, data: Record<string, unknown>
   await haClient(app!.registry.config(m)).call(domain, service, data);
 }
 
-export async function ring(times = 1, message = "") {
+/** The media player whose volume is set for the ring: the setting, the target itself, or none */
+function volumeEntity(c: Record<string, unknown>, t: string) {
+  return c.volumeEntity ? String(c.volumeEntity) : t.startsWith("media_player.") ? t : "";
+}
+
+export async function ring(times = 1, message = "", volume?: number) {
   const c = cfg(), t = target(c), url = soundUrl(c);
   if (!t) throw new Error("no speaker set for the bell");
+  // loud for the real thing, then back to what it was
+  const vol = volume ?? (c.volume === "" || c.volume == null ? undefined : Number(c.volume));
+  const ve = vol != null && !isNaN(vol) ? volumeEntity(c, t) : "";
+  let before: number | null = null;
+  if (ve) {
+    const m = app!.registry.get("home-assistant")!;
+    const { haClient } = await import("./home-assistant.ts");
+    before = Number((await haClient(app!.registry.config(m)).state(ve).catch(() => null))?.attributes?.volume_level ?? NaN);
+    if (isNaN(before)) before = null;
+    await ha("media_player", "volume_set", { entity_id: ve, volume_level: Math.max(0, Math.min(1, vol!)) });
+  }
+  try { await ringNow(c, t, url, times, message); }
+  finally { if (ve && before != null) { await Bun.sleep(1500); await ha("media_player", "volume_set", { entity_id: ve, volume_level: before }).catch(() => {}); } }
+}
+
+async function ringNow(c: Record<string, unknown>, t: string, url: string, times: number, message: string) {
   for (let i = 0; i < Math.max(1, Math.min(5, times)); i++) {
     if (t.startsWith("assist_satellite.")) await ha("assist_satellite", "announce", { entity_id: t, media_id: url, preannounce: false });
     else await ha("media_player", "play_media", { entity_id: t, media_content_id: url, media_content_type: "music", announce: true });
@@ -72,6 +93,8 @@ const bell: Module = {
     publicUrl: { label: "Public base URL of this server", type: "string", default: "", help: "How the speaker reaches this server for the built-in sound, e.g. https://druhy.example.com. Empty = the Speech module's." },
     maxMinutes: { label: "Furthest ahead (minutes)", type: "number", default: 720 },
     tts: { label: "TTS entity for words on a media player", type: "string", default: "" },
+    volume: { label: "Volume for the bell (0–1)", type: "number", default: 1, help: "Set just for the ring, then put back. Empty = leave the volume as it is." },
+    volumeEntity: { label: "Media player whose volume is set", type: "string", default: "", entities: { domains: ["media_player"] }, help: "For an Assist satellite: its media player (e.g. media_player.echo_speaker). Empty with a media player speaker = that player." },
   },
   init(a) {
     app = a;
@@ -119,7 +142,7 @@ const bell: Module = {
   routes: [
     { method: "GET", path: "/bell.mp3", auth: "public", handle: () => new Response(Bun.file(new URL("../../web/sounds/bell.mp3", import.meta.url)), { headers: { "content-type": "audio/mpeg", "cache-control": "public, max-age=86400" } }) },
     { method: "GET", path: "/status", auth: "admin", handle: () => Response.json({ target: target(), pending: pending(), log: store().values("log", { limit: 10 }) }) },
-    { method: "POST", path: "/test", auth: "admin", handle: async () => { try { await ring(1); return Response.json({ ok: true }); } catch (e) { return Response.json({ error: (e as Error).message }, { status: 400 }); } } },
+    { method: "POST", path: "/test", auth: "admin", handle: async (req) => { const b = await req.json().catch(() => ({})) as { volume?: number }; try { await ring(1, "", b.volume); return Response.json({ ok: true }); } catch (e) { return Response.json({ error: (e as Error).message }, { status: 400 }); } } },
   ],
 };
 
