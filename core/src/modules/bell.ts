@@ -107,13 +107,12 @@ const bell: Module = {
   tools: (config): Tool[] => [
     {
       name: "bell_ring",
-      description: "Ring a bell on the speaker at home after a delay, e.g. \"za 30 sekund přijde Ježíšek\" → seconds 30; \"zazvoň za 2 minuty\" → minutes 2; no delay = now. Optional words said after the bell (only when the person asks for something to be said). Then reply briefly when it will ring.",
+      description: "Ring a bell on the speaker at home after a delay, e.g. \"za 30 sekund přijde Ježíšek\" → seconds 30; \"zazvoň za 2 minuty\" → minutes 2; no delay = now. Only the bell rings, nothing is said. Then reply briefly when it will ring.",
       kind: "write",
       parameters: { type: "object", properties: {
         seconds: { type: "number", description: "delay in seconds" },
         minutes: { type: "number", description: "delay in minutes (added to seconds)" },
         times: { type: "number", description: "how many times to ring, 1–5 (default 1)" },
-        message: { type: "string", description: "optional words to say after the bell" },
       } },
       async run(args, ctx) {
         const delay = (Number(args.seconds) || 0) + (Number(args.minutes) || 0) * 60;
@@ -121,7 +120,7 @@ const bell: Module = {
         if (delay > Number(config.maxMinutes || 720) * 60) throw new Error(`at most ${config.maxMinutes || 720} minutes ahead`);
         if (!target(config)) throw new Error("no speaker set for the bell");
         soundUrl(config);
-        const r: Ring = { id: newId().slice(0, 8), at: new Date(Date.now() + delay * 1000).toISOString(), message: String(args.message ?? ""), times: Math.max(1, Math.min(5, Math.round(Number(args.times) || 1))), by: ctx.user?.name ?? ctx.channel ?? null };
+        const r: Ring = { id: newId().slice(0, 8), at: new Date(Date.now() + delay * 1000).toISOString(), message: "", times: Math.max(1, Math.min(5, Math.round(Number(args.times) || 1))), by: ctx.user?.name ?? ctx.channel ?? null };
         store().put("pending", r.id, r);
         schedule(r);
         return { set: true, id: r.id, inSeconds: Math.round(delay), at: new Date(r.at).toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague" }) };
