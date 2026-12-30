@@ -252,7 +252,16 @@ async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   let away: { on: boolean; since: string | null } | null = null;
   if (on.has("away")) { const { awayState } = await import("./away.ts"); const a = awayState(); away = { on: a.on, since: a.since }; }
   const facts = { events, packages, lunch, school, notices, reminders, soon, broken, away: away?.on ? { since: away.since } : undefined };
-  return { ...facts, awayAvailable: !!away, evening, summary: await summarize(facts, evening) };
+  // today's chores from the family sheet (in the evening tomorrow's), per person
+  let chores: { day: "today" | "tomorrow"; week: string; people: { person: string; chores: string[] }[] } | null = null;
+  if (on.has("chores")) {
+    try {
+      const m = await import("./chores.ts");
+      const d = await m.day(m.dateFor(evening ? "tomorrow" : "today"));
+      if (d.people.length) chores = { day: evening ? "tomorrow" : "today", week: d.week, people: d.people.map((p) => ({ person: p.person, chores: p.chores })) };
+    } catch { /* the sheet is unreachable and never read: leave it out */ }
+  }
+  return { ...facts, chores, awayAvailable: !!away, evening, summary: await summarize(facts, evening) };
 }
 
 /** One or two sentences about the day from the announcer's model, called directly (no turn in Activity); cached until the facts change */

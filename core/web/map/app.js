@@ -486,6 +486,7 @@ function todayHtml(t) {
     ];
     html += sec(`Škola${s.who ? ` (${esc(s.who)})` : ""}`, rows);
   }
+  if (t.chores) html += sec(`Povinnosti${t.chores.day === "tomorrow" ? " zítra" : ""} <span class="sub">(${esc(t.chores.week)} týden)</span>`, t.chores.people.map((p) => row(esc(p.person), "", `<div class="row-sub">${esc(p.chores.join(", "))}</div>`)));
   html += sec("Připomínky", t.reminders.map((r) => row(esc(r.text), esc(r.time))));
   html += sec("Brzy", t.soon.map((e) => row(`${e.kind === "birthdays" ? "🎂 " : e.kind === "school" ? "🎒 " : e.kind === "events" ? "🗓️ " : "✦ "}${esc(e.title)}`, inDays(e.day),
     e.until ? `<div class="row-sub">${esc(dayWord(e.day))} – ${esc(dayWord(e.until))}</div>` : "")));
