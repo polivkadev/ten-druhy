@@ -27,6 +27,8 @@ With `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` set on the first start, the fas
 
 ## Roadmap
 
+The next stage (phone and watch apps, routines, budgets, approvals, a new web app) is planned in [`docs/roadmap.md`](docs/roadmap.md).
+
 1. Core: `/v1/turn`, users and keys, sessions, router, agents, traces, settings, demo mode.
 2. Home Assistant: conversation integration (installable from HACS), house tools, notifications owned by the app and executed by HA.
 3. Deep agent: Claude Code runner, async answers, confirmations.
