@@ -152,19 +152,27 @@ export function morningText(d: Day, user: string): string | null {
   return `🧹 Dnes (${d.weekday}, ${d.week} týden): ${mine.join(", ")}.`;
 }
 
+/** Who gets the morning message and when: "pavel" (at the default time) or {"user": "niky", "at": "10:00"} */
+export function recipients(c: Record<string, unknown>): { user: string; at: number }[] {
+  const mins = (t: unknown) => { const [h, m] = String(t || "").split(":").map(Number); return isNaN(h) ? NaN : h * 60 + (m || 0); };
+  const def = mins(c.morningAt);
+  return (Array.isArray(c.morningTo) ? c.morningTo : []).map((x: any) => typeof x === "string" ? { user: x, at: def } : { user: String(x?.user ?? ""), at: x?.at ? mins(x.at) : def })
+    .filter((r) => r.user && !isNaN(r.at));
+}
+
 async function morning(now = new Date()) {
-  const c = cfg();
-  const [h, m] = String(c.morningAt || "").split(":").map(Number);
-  const to = Array.isArray(c.morningTo) ? c.morningTo.map(String) : [];
-  if (isNaN(h) || !to.length) return;
-  if (now.getHours() * 60 + now.getMinutes() < h * 60 + (m || 0)) return;
-  const d = await day(now);
-  if (store().get<string>("state", "morning") === d.date) return;
-  store().put("state", "morning", d.date);
-  const { awayState } = await import("./away.ts").catch(() => ({ awayState: () => ({ on: false }) }));
-  if (awayState().on) return; // on a trip nobody vacuums
-  const { messagePerson } = await import("./whatsapp.ts");
-  for (const u of to) { const t = morningText(d, u); if (t) await messagePerson(u, t).catch((e) => console.error("chores morning", u, (e as Error).message)); }
+  const c = cfg(), due = recipients(c).filter((r) => now.getHours() * 60 + now.getMinutes() >= r.at);
+  if (!due.length) return;
+  let d: Day | null = null;
+  for (const r of due) {
+    d ??= await day(now);
+    if (store().get<string>("morning", r.user) === d.date) continue;
+    store().put("morning", r.user, d.date);
+    const { awayState } = await import("./away.ts").catch(() => ({ awayState: () => ({ on: false }) }));
+    if (awayState().on) continue; // on a trip nobody vacuums
+    const t = morningText(d, r.user);
+    if (t) { const { messagePerson } = await import("./whatsapp.ts"); await messagePerson(r.user, t).catch((e) => console.error("chores morning", r.user, (e as Error).message)); }
+  }
 }
 
 const chores: Module = {
@@ -179,7 +187,7 @@ const chores: Module = {
     anchor: { label: "Anchor Monday of an odd week (for alternate)", type: "string", default: "" },
     people: { label: "Sheet names → users", type: "json", default: {}, help: "e.g. {\"NIKČA\": \"niky\"}. Empty = matched by the first letters of the name." },
     morningAt: { label: "Morning message at (HH:MM)", type: "string", default: "07:00" },
-    morningTo: { label: "Morning message to (user ids)", type: "json", default: [], help: "e.g. [\"pavel\", \"niky\"]; each gets only their own chores, nothing when they have none. Not sent while away." },
+    morningTo: { label: "Morning message to (user ids)", type: "json", default: [], help: "e.g. [\"pavel\", {\"user\": \"niky\", \"at\": \"10:00\"}]; a plain id uses the time above. Each gets only their own chores, nothing when they have none. Not sent while away." },
     cacheMinutes: { label: "Re-read the sheet after (minutes)", type: "number", default: 10 },
   },
   init(a) {
