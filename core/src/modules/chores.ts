@@ -111,11 +111,15 @@ export function userFor(name: string, c = cfg()): string | null {
   const n = fold(name).slice(0, 3);
   return users.find((u) => fold(u.name).slice(0, 3) === n || fold(u.id).slice(0, 3) === n)?.id ?? null;
 }
-const nice = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+let names: string[] = [];
+/** "VYZVEDNOUT ELENKU" → "Vyzvednout Elenku": sentence case, people's names (any case ending) keep their capital */
+const nice = (s: string) => (s.charAt(0) + s.slice(1).toLowerCase())
+  .replace(/\p{L}+/gu, (w) => names.some((n) => n.length >= 3 && fold(w).startsWith(fold(n).slice(0, Math.max(3, n.length - 1)))) ? w.charAt(0).toUpperCase() + w.slice(1) : w);
 
 export interface Day { date: string; weekday: string; week: "lichý" | "sudý"; isoWeek: number; people: { person: string; user: string | null; chores: string[] }[]; lists: Plan["lists"] }
 export async function day(d: Date): Promise<Day> {
   const c = cfg(), p = await plan(), w = parity(d, c), i = (d.getDay() + 6) % 7;
+  names = [...new Set([...p.weeks.odd, ...p.weeks.even, ...p.lists].map((r) => r.person))];
   const people: Day["people"] = [];
   for (const r of p.weeks[w]) {
     const v = r.days[i]; if (!v) continue;
