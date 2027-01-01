@@ -37,10 +37,18 @@ export function numberFor(config: Record<string, unknown>, to: string): string |
   if (d && d in allowed) return d;
   return Object.entries(allowed).find(([, u]) => u === to)?.[0] ?? null;
 }
+const checked = new Map<string, { exists: boolean; jid: string }>();
 export async function sendTo(a: App, s: WaSocket, config: Record<string, unknown>, to: string, text: string) {
   const number = numberFor(config, to);
   if (!number) throw new Error(`${to} isn't in the WhatsApp allowed list`);
-  const sent = await s.sendMessage(`${number}@s.whatsapp.net`, { text }) as { key?: { id?: string } } | undefined;
+  // check the number is on WhatsApp (once per number) and use the address WhatsApp gives back
+  let dest = `${number}@s.whatsapp.net`;
+  const check = (s as any).onWhatsApp as undefined | ((...n: string[]) => Promise<{ exists: boolean; jid: string }[] | undefined>);
+  if (check) {
+    const known = checked.get(number) ?? await check(number).then((r) => r?.[0]).catch(() => undefined);
+    if (known) { checked.set(number, known); if (!known.exists) throw new Error(`…${number.slice(-3)} isn't on WhatsApp`); dest = known.jid || dest; }
+  }
+  const sent = await s.sendMessage(dest, { text }) as { key?: { id?: string } } | undefined;
   return { number, msgId: sent?.key?.id ?? null };
 }
 /** Message a person from another module (alerts, packages): throws when WhatsApp isn't on or connected */
@@ -74,8 +82,14 @@ export async function handleIncoming(a: App, s: WaSocket, config: Record<string,
   if (msg.key.fromMe || !jid || jid.endsWith("@g.us") || jid === "status@broadcast") return null;
   const allowed = (config.allowed ?? {}) as Record<string, string | null>;
   // WhatsApp may address a chat by phone number (@s.whatsapp.net) or by LID (@lid); the other form is in remoteJidAlt
-  const number = [jid, msg.key.remoteJidAlt].filter(Boolean).map((j) => digits(j!)).find((d) => d in allowed);
-  if (!number) return null;
+  const jids = [jid, msg.key.remoteJidAlt].filter(Boolean) as string[];
+  // a LID with no phone number next to it: ask the socket's LID ↔ number map
+  if (jid.endsWith("@lid") && !msg.key.remoteJidAlt) {
+    const pn = await (s as any).signalRepository?.lidMapping?.getPNForLID?.(jid).catch(() => null);
+    if (pn) jids.push(pn);
+  }
+  const number = jids.map((j) => digits(j)).find((d) => d in allowed);
+  if (!number) { console.warn(`whatsapp: message from a number that isn't allowed (${jids.map((j) => "…" + digits(j).slice(-3) + j.slice(j.indexOf("@"))).join(", ")})`); return null; }
   const m = msg.message ?? {};
   let text: string = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.documentMessage?.caption ?? m.videoMessage?.caption ?? "";
 
@@ -141,7 +155,8 @@ async function start(config: Record<string, unknown>) {
   sock.ev.on("messages.upsert", async ({ messages, type }: any) => {
     if (type !== "notify") return;
     for (const m of messages) {
-      try { await handleIncoming(app!, sock, config, m, async (x) => new Uint8Array(await downloadMediaMessage(x, "buffer", {}))); } catch (e) { console.error("whatsapp:", e); }
+      // the settings as they are now (numbers added after the connection started count too)
+      try { await handleIncoming(app!, sock, app!.registry.config(app!.registry.get("whatsapp")!), m, async (x) => new Uint8Array(await downloadMediaMessage(x, "buffer", {}))); } catch (e) { console.error("whatsapp:", e); }
     }
   });
 }
