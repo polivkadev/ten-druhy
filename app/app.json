@@ -19,7 +19,11 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -28,9 +32,40 @@
       "expo-router",
       "expo-secure-store",
       "expo-font",
-      ["expo-notifications", { "color": "#2f6b5a" }],
-      ["expo-camera", { "cameraPermission": "Ten druhý uses the camera to scan the pairing QR code." }],
-      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 160, "backgroundColor": "#eef1ec", "dark": { "backgroundColor": "#141a17" } }]
-    ]
+      [
+        "expo-notifications",
+        {
+          "color": "#2f6b5a"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Ten druhý uses the camera to scan the pairing QR code."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "backgroundColor": "#eef1ec",
+          "dark": {
+            "backgroundColor": "#141a17"
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "064151ed-3888-4379-a428-7c9d2063bc49"
+      }
+    },
+    "owner": "polivka.dev"
   }
 }
