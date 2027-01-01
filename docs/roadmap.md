@@ -28,6 +28,8 @@ What broke in real use, and what the plan fixes:
 
 ## Phase 1: foundations
 
+**Status (2027-01-01):** roles and scopes, device pairing, the client API (`/v1/me…`, `/v1/events`), push (Expo and web push), health alerts and the family web app (`/app/`) are in. Still open: an OpenAPI spec with a generated client, speech in and out, budgets and provider fallback. The phone app (`app/`) has pairing, today, chat and push registration; it needs an Expo account and Firebase for its first build.
+
 The goal is a core the apps can rely on.
 
 - **Users, roles, scopes.** Roles (admin, adult, child, guest) and per-user tool scopes ("may use: house, chores, reminders; may not: notes, mail, packages"). An agent's tools are intersected with the user's scope at run time, so one fast agent serves everyone safely and handoff to the deep agent is a permission.
