@@ -404,7 +404,7 @@ function saveModule(m, cur) {
 const ROLES = () => [["admin", L("Admin", "Správce")], ["adult", L("Adult", "Dospělý")], ["child", L("Child", "Dítě")], ["guest", L("Guest", "Host")]];
 /** One person: role, what they may not use, their paired devices and a button that pairs a new one */
 function personRow(u, mods, devices) {
-  const save = (patch) => guard(async () => { await api("PUT", `/v1/users/${encodeURIComponent(u.id)}`, { name: u.name, lang: u.lang, role: u.role, scope: u.scope, ...patch }); Object.assign(u, patch); }, L("Saved", "Uloženo"));
+  const save = (patch) => guard(async () => { await api("PUT", `/v1/users/${encodeURIComponent(u.id)}`, { name: u.name, lang: u.lang, role: u.role, scope: u.scope, about: u.about ?? "", ...patch }); Object.assign(u, patch); }, L("Saved", "Uloženo"));
   const withTools = mods.filter((m) => m.enabled && m.tools?.length).map((m) => [`module:${m.id}`, modName(m)]);
   const scope = u.scope ?? {};
   const mine = devices.filter((d) => d.user === u.id);
@@ -424,8 +424,10 @@ function personRow(u, mods, devices) {
     h("div", { class: "remrow" }, h("div", { class: "remwhat" }, h("b", {}, u.name || u.id), h("span", { class: "hint" }, `${u.id} · ${u.lang ?? "–"}`)),
       seg(ROLES(), u.role ?? "adult", (v) => save({ role: v }))),
     h("div", { class: "grid2" },
-      field(L("May not use", "Nesmí používat"), chipPicker(withTools, scope.deny ?? [], { onchange: (v) => save({ scope: { ...scope, deny: v.length ? v : undefined } }) }), L("Tools of these modules are taken away for this person, whatever the agent.", "Nástroje těchto modulů tento člověk nedostane, ať odpovídá kterýkoli agent.")),
+      field(L("May not use", "Nesmí používat"), chipPicker([...withTools, ...(scope.deny ?? []).filter((x) => !withTools.some(([v]) => v === x)).map((x) => [x, x])], scope.deny ?? [], { free: true, placeholder: "mail_*", onchange: (v) => save({ scope: { ...scope, deny: v.length ? v : undefined } }) }), L("Tools of these modules are taken away for this person, whatever the agent.", "Nástroje těchto modulů tento člověk nedostane, ať odpovídá kterýkoli agent.")),
       field(L("Hand-off to the deep agent", "Předání hlubokému agentovi"), sw(scope.handoff !== false, (v) => save({ scope: { ...scope, handoff: v } }), L("allowed", "povoleno")), L("Off: only the fast agent answers (no notes, mail or documents).", "Vypnuto: odpovídá jen rychlý agent (žádné poznámky, maily ani dokumenty)."))),
+    field(L("What agents should know about this person", "Co mají agenti o tomto člověku vědět"),
+      h("textarea", { rows: 2, value: u.about ?? "", placeholder: L("e.g. Her own notes go in the Anna/ folder.", "např. Její vlastní poznámky patří do složky Anna/."), onchange: (e) => save({ about: e.target.value.trim() }) })),
     h("div", { class: "devices" },
       mine.map((d) => h("div", { class: "remrow" }, h("div", { class: "remwhat" }, h("span", {}, `📱 ${d.name}`), h("span", { class: "hint" }, [d.platform, d.push ? L("push on", "upozornění zapnutá") : null, d.lastUsed ? `${L("used", "použito")} ${ago(d.lastUsed)}` : null].filter(Boolean).join(" · "))),
         h("button", { class: "ghost small danger", onclick: () => { if (confirm(L(`Sign out ${d.name}?`, `Odhlásit ${d.name}?`))) guard(async () => { await api("DELETE", `/v1/devices/${d.id}`); render(); }, L("Signed out", "Odhlášeno")); } }, L("Sign out", "Odhlásit")))),

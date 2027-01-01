@@ -380,7 +380,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       if (b.role !== undefined && !["admin", "adult", "child", "guest"].includes(String(b.role))) throw new HttpError(400, "role must be admin, adult, child or guest");
       if (b.scope !== undefined && b.scope !== null && !isObj(b.scope)) throw new HttpError(400, "scope must be an object: {tools, deny, handoff}");
       settings.upsertUser({ id: usr[1], name: b.name, lang: typeof b.lang === "string" ? b.lang : undefined,
-        role: b.role as never, scope: b.scope === null ? {} : b.scope as never });
+        role: b.role as never, scope: b.scope === null ? {} : b.scope as never, about: typeof b.about === "string" ? b.about : undefined });
       return json({ ok: true });
     }
 

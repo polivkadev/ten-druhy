@@ -3,13 +3,13 @@
 import type { DB } from "./db.ts";
 import type { AgentConfig, ChannelConfig, Persona, Rule, SettingSpec, User } from "./types.ts";
 
-type Row = { id: string; name: string; lang: string | null; role: string | null; scope: string | null };
-const toUser = (r: Row): User => ({ id: r.id, name: r.name, ...(r.lang ? { lang: r.lang } : {}), ...(r.role ? { role: r.role as User["role"] } : {}), ...(r.scope ? { scope: JSON.parse(r.scope) } : {}) });
+type Row = { id: string; name: string; lang: string | null; role: string | null; scope: string | null; about: string | null };
+const toUser = (r: Row): User => ({ id: r.id, name: r.name, ...(r.lang ? { lang: r.lang } : {}), ...(r.role ? { role: r.role as User["role"] } : {}), ...(r.scope ? { scope: JSON.parse(r.scope) } : {}), ...(r.about ? { about: r.about } : {}) });
 
 /** Is a tool within a person's scope? No person or no scope = everything. */
 export function inScope(scope: User["scope"] | undefined, tool: string, module: string): boolean {
   if (!scope) return true;
-  const hit = (list: string[]) => list.some((x) => x === "*" || x === tool || x === `module:${module}`);
+  const hit = (list: string[]) => list.some((x) => x === "*" || x === tool || x === `module:${module}` || (x.endsWith("*") && tool.startsWith(x.slice(0, -1))));
   if (scope.deny && hit(scope.deny)) return false;
   return !scope.tools || hit(scope.tools);
 }
@@ -56,17 +56,17 @@ export class Settings {
     return out;
   }
 
-  users(): User[] { return (this.db.query("SELECT id, name, lang, role, scope FROM users ORDER BY id").all() as Row[]).map(toUser); }
+  users(): User[] { return (this.db.query("SELECT id, name, lang, role, scope, about FROM users ORDER BY id").all() as Row[]).map(toUser); }
   user(id: string | null | undefined): User | null {
     if (!id) return null;
-    const r = this.db.query("SELECT id, name, lang, role, scope FROM users WHERE id = ?").get(id) as Row | null;
+    const r = this.db.query("SELECT id, name, lang, role, scope, about FROM users WHERE id = ?").get(id) as Row | null;
     return r ? toUser(r) : null;
   }
   upsertUser(u: User) {
     const cur = this.user(u.id);
-    const role = u.role ?? cur?.role ?? null, scope = u.scope ?? cur?.scope;
-    this.db.query("INSERT INTO users (id, name, lang, role, scope) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, lang = excluded.lang, role = excluded.role, scope = excluded.scope")
-      .run(u.id, u.name, u.lang ?? null, role, scope ? JSON.stringify(scope) : null);
+    const role = u.role ?? cur?.role ?? null, scope = u.scope ?? cur?.scope, about = u.about ?? cur?.about ?? null;
+    this.db.query("INSERT INTO users (id, name, lang, role, scope, about) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, lang = excluded.lang, role = excluded.role, scope = excluded.scope, about = excluded.about")
+      .run(u.id, u.name, u.lang ?? null, role, scope ? JSON.stringify(scope) : null, about || null);
   }
 
   /** Everything that describes a setup, without API keys. Secrets are redacted unless asked for. */

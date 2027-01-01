@@ -143,10 +143,11 @@ export interface Module {
 }
 
 export type UserRole = "admin" | "adult" | "child" | "guest";
-/** What a person's requests may use. `tools`: allowed tool names or "module:<id>" ("*" = everything, the default);
+/** What a person's requests may use. `tools`: allowed tool names, "prefix_*" or "module:<id>" ("*" = everything, the default);
  *  `deny`: taken away again; `handoff`: may the fast agent pass their requests to the deep agent (default true) */
 export interface UserScope { tools?: string[]; deny?: string[]; handoff?: boolean }
-export interface User { id: string; name: string; lang?: string; role?: UserRole; scope?: UserScope }
+/** `about`: what every agent should know about this person (their notes folder, preferences), added to the instructions */
+export interface User { id: string; name: string; lang?: string; role?: UserRole; scope?: UserScope; about?: string }
 
 export interface AgentConfig {
   id: string;

@@ -288,7 +288,7 @@ export class Engine {
     const facts = [
       `Now: ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}.`,
       `Channel: ${input.channel}.`,
-      user ? `You're talking to ${user.name}.` : "The speaker isn't identified.",
+      user ? `You're talking to ${user.name}.${user.about ? ` About ${user.name}: ${user.about}` : ""}` : "The speaker isn't identified.",
       `Reply in the language of the user's message (probably ${lang === "cs" ? "Czech" : lang === "en" ? "English" : lang}).`,
     ];
     if (input.context && Object.keys(input.context).length) facts.push(`Channel context: ${JSON.stringify(input.context)}.`);

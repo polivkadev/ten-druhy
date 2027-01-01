@@ -28,10 +28,15 @@ describe("scopes", () => {
     expect(inScope({ deny: ["module:homelab"] }, "clock_now", "clock")).toBe(true);
     expect(inScope({ tools: ["module:clock"] }, "x", "clock")).toBe(true);
     expect(inScope({ tools: ["module:clock"] }, "x", "house")).toBe(false);
+    expect(inScope({ deny: ["mail_*"] }, "mail_search_messages", "custom-tools")).toBe(false);
+    expect(inScope({ deny: ["mail_*"] }, "print_file", "custom-tools")).toBe(true);
   });
   test("role and scope are stored and survive a name change", () => {
     app.settings.upsertUser({ id: "anna", name: "Ania" });
     expect(app.settings.user("anna")).toEqual({ id: "anna", name: "Ania", role: "adult", scope: { deny: ["module:homelab"], handoff: false } });
+    app.settings.upsertUser({ id: "anna", name: "Ania", about: "Her notes go in Anna/." });
+    expect(app.settings.user("anna")?.about).toBe("Her notes go in Anna/.");
+    expect(app.settings.user("anna")?.role).toBe("adult");
   });
 });
 
