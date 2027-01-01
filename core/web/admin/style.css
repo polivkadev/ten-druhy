@@ -492,3 +492,11 @@ pre.log { font-size: 12px; max-height: 260px; overflow: auto; }
 .pkgend { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 @media (max-width: 760px) { .pkgend { justify-content: flex-start; } }
 .pkgnote { grid-column: 2 / -1; margin-top: -6px; }
+
+/* people: role, scope, devices, pairing */
+.person { border-top: 1px solid var(--line, #ddd); padding: 12px 0; }
+.person .devices { margin-top: 8px; display: grid; gap: 6px; justify-items: start; }
+.panel.pair { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.pairbox { width: 190px; background: #fff; border-radius: 8px; padding: 4px; }
+.pairbox svg { display: block; width: 100%; height: auto; }
+.paircode { font-size: 1.8rem; letter-spacing: .15em; font-weight: 700; margin: 6px 0; }

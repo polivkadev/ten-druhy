@@ -142,7 +142,11 @@ export interface Module {
   init?(app: import("./app.ts").App): void | Promise<void>;
 }
 
-export interface User { id: string; name: string; lang?: string }
+export type UserRole = "admin" | "adult" | "child" | "guest";
+/** What a person's requests may use. `tools`: allowed tool names or "module:<id>" ("*" = everything, the default);
+ *  `deny`: taken away again; `handoff`: may the fast agent pass their requests to the deep agent (default true) */
+export interface UserScope { tools?: string[]; deny?: string[]; handoff?: boolean }
+export interface User { id: string; name: string; lang?: string; role?: UserRole; scope?: UserScope }
 
 export interface AgentConfig {
   id: string;

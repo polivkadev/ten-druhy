@@ -19,6 +19,13 @@ What broke in real use, and what the plan fixes:
 | Confirmations exist only inside one chat session. | Approvals inbox, on any device (2) |
 | The apps can't log in: access goes through the reverse proxy's login page or admin keys. | Device pairing and per-user tokens (1) |
 
+## Decisions (2027-01-01)
+
+- **Android first, iOS later.** The Apple Developer account waits until the Android app works. Until then, iPhones and iPads use the family web app (PWA). It installs to the home screen and gets web push (iOS 16.4+), so it works without the account.
+- **Devices in the house:** an Android phone and a Wear OS watch (admin), an iPhone and an Apple Watch (the other adult), an iPad. So both watch apps are worth building; watchOS comes with iOS.
+- **Access from outside:** the public URL with a revocable token per paired device. The web UIs stay behind the reverse-proxy login.
+- **System messages:** push first, WhatsApp as the fallback when a person has no paired device. WhatsApp stays for conversation.
+
 ## Phase 1: foundations
 
 The goal is a core the apps can rely on.

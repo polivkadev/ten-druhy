@@ -16,6 +16,7 @@
     "typescript": "5.8.3"
   },
   "optionalDependencies": {
-    "baileys": "7.0.0-rc14"
+    "baileys": "7.0.0-rc14",
+    "web-push": "3.6.7"
   }
 }

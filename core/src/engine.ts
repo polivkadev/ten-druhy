@@ -2,7 +2,7 @@
 // confirmations, hand-offs between agents, async delivery and a trace of every step.
 import type { DB } from "./db.ts";
 import { newId, now } from "./db.ts";
-import type { Settings } from "./settings.ts";
+import { inScope, type Settings } from "./settings.ts";
 import type { Registry } from "./registry.ts";
 import type { AgentConfig, ChatMessage, ToolCall, ToolSpec, User } from "./types.ts";
 import { route } from "./router.ts";
@@ -184,9 +184,10 @@ export class Engine {
     const p = this.registry.provider(agent.provider);
     if (!p) throw new Error(`provider "${agent.provider}" isn't enabled`);
     const all = this.registry.tools();
-    const allowed = agent.tools.includes("*") ? all : all.filter((x) => agent.tools.includes(x.tool.name));
+    const allowed = (agent.tools.includes("*") ? all : all.filter((x) => agent.tools.includes(x.tool.name)))
+      .filter((x) => inScope(user?.scope, x.tool.name, x.module));
     const specs: ToolSpec[] = allowed.map(({ tool }) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
-    const target = agent.handoffTo ? this.settings.agent(agent.handoffTo) : undefined;
+    const target = agent.handoffTo && user?.scope?.handoff !== false ? this.settings.agent(agent.handoffTo) : undefined;
     if (target) specs.push(HANDOFF);
 
     const system = await this.systemPrompt(agent, input, user, lang, note);

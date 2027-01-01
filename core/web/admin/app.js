@@ -1,6 +1,6 @@
 // Ten druhý admin. Plain JS modules, no build step. Talks only to the server's /v1 API.
 import { translateDom, tr } from "/admin/i18n.js";
-import { S, L, h, api, toast, guard, fmt, time, ago, field, pageHead, seg, sw, empty, markdown, inlineMd, chName, modName } from "/admin/ui.js";
+import { S, L, h, api, toast, guard, fmt, time, ago, field, pageHead, seg, sw, chipPicker, empty, markdown, inlineMd, chName, modName } from "/admin/ui.js";
 import { pageAgents, pageRules, pagePersonas } from "/admin/pages-brain.js";
 import { pageTools, pageReminders } from "/admin/pages-abilities.js";
 import { pageChannels, pageWhatsapp, pageHooks } from "/admin/pages-connect.js";
@@ -401,8 +401,40 @@ function saveModule(m, cur) {
 
 
 // ---------- People and keys ----------
+const ROLES = () => [["admin", L("Admin", "Správce")], ["adult", L("Adult", "Dospělý")], ["child", L("Child", "Dítě")], ["guest", L("Guest", "Host")]];
+/** One person: role, what they may not use, their paired devices and a button that pairs a new one */
+function personRow(u, mods, devices) {
+  const save = (patch) => guard(async () => { await api("PUT", `/v1/users/${encodeURIComponent(u.id)}`, { name: u.name, lang: u.lang, role: u.role, scope: u.scope, ...patch }); Object.assign(u, patch); }, L("Saved", "Uloženo"));
+  const withTools = mods.filter((m) => m.enabled && m.tools?.length).map((m) => [`module:${m.id}`, modName(m)]);
+  const scope = u.scope ?? {};
+  const mine = devices.filter((d) => d.user === u.id);
+  const pairOut = h("div", {});
+  const pair = () => guard(async () => {
+    const r = await api("POST", "/v1/devices/pair", { user: u.id });
+    const { default: qrcode } = await import("/admin/vendor/qrcode.js");
+    const q = qrcode(0, "M"); q.addData(r.link); q.make();
+    const box = h("div", { class: "pairbox" });
+    box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+    pairOut.replaceChildren(h("div", { class: "panel pair" }, box, h("div", {},
+      h("p", {}, L("Scan it with the phone's camera (or in the app), or open ", "Naskenuj fotoaparátem telefonu (nebo v aplikaci), nebo otevři "), h("code", {}, `${r.server}/app/`), L(" and type the code:", " a zadej kód:")),
+      h("p", { class: "paircode" }, r.code.replace(/(.{4})/, "$1 ")),
+      h("p", { class: "hint" }, L(`Works once, for ${r.minutes} minutes. On an iPhone, add the web app to the home screen first and pair it there.`, `Platí jednou, ${r.minutes} minut. Na iPhonu nejdřív přidej webovou aplikaci na plochu a spáruj ji tam.`)))));
+  });
+  return h("div", { class: "person" },
+    h("div", { class: "remrow" }, h("div", { class: "remwhat" }, h("b", {}, u.name || u.id), h("span", { class: "hint" }, `${u.id} · ${u.lang ?? "–"}`)),
+      seg(ROLES(), u.role ?? "adult", (v) => save({ role: v }))),
+    h("div", { class: "grid2" },
+      field(L("May not use", "Nesmí používat"), chipPicker(withTools, scope.deny ?? [], { onchange: (v) => save({ scope: { ...scope, deny: v.length ? v : undefined } }) }), L("Tools of these modules are taken away for this person, whatever the agent.", "Nástroje těchto modulů tento člověk nedostane, ať odpovídá kterýkoli agent.")),
+      field(L("Hand-off to the deep agent", "Předání hlubokému agentovi"), sw(scope.handoff !== false, (v) => save({ scope: { ...scope, handoff: v } }), L("allowed", "povoleno")), L("Off: only the fast agent answers (no notes, mail or documents).", "Vypnuto: odpovídá jen rychlý agent (žádné poznámky, maily ani dokumenty)."))),
+    h("div", { class: "devices" },
+      mine.map((d) => h("div", { class: "remrow" }, h("div", { class: "remwhat" }, h("span", {}, `📱 ${d.name}`), h("span", { class: "hint" }, [d.platform, d.push ? L("push on", "upozornění zapnutá") : null, d.lastUsed ? `${L("used", "použito")} ${ago(d.lastUsed)}` : null].filter(Boolean).join(" · "))),
+        h("button", { class: "ghost small danger", onclick: () => { if (confirm(L(`Sign out ${d.name}?`, `Odhlásit ${d.name}?`))) guard(async () => { await api("DELETE", `/v1/devices/${d.id}`); render(); }, L("Signed out", "Odhlášeno")); } }, L("Sign out", "Odhlásit")))),
+      h("button", { class: "small", onclick: pair }, L("Pair a phone or tablet", "Spárovat telefon nebo tablet")), pairOut));
+}
+
 async function pageUsers() {
-  const [users, keys] = await Promise.all([api("GET", "/v1/users"), api("GET", "/v1/keys")]);
+  const [users, keys0, devices, mods] = await Promise.all([api("GET", "/v1/users"), api("GET", "/v1/keys"), api("GET", "/v1/devices").catch(() => []), api("GET", "/v1/modules").catch(() => [])]);
+  const keys = keys0.filter((k) => !k.name.startsWith("device:"));
   const uId = h("input", { placeholder: "pavel" }), uName = h("input", { placeholder: "Pavel" }), uLang = h("select", {}, h("option", { value: "cs" }, "čeština"), h("option", { value: "en" }, "English"));
   const kName = h("input", { placeholder: "Home Assistant" });
   const kRole = seg([["channel", L("One channel", "Jeden kanál")], ["admin", L("Everything (admin)", "Vše (admin)")]], "channel");
@@ -424,7 +456,7 @@ async function pageUsers() {
   return [pageHead(L("People and keys", "Lidé a klíče"), L("The people Ten druhý knows, and the keys services use to talk to it. People who sign in through the login page don't need keys.", "Lidé, které Ten druhý zná, a klíče, kterými s ním mluví služby. Lidé přihlášení přes přihlašovací stránku klíče nepotřebují.")),
     h("section", { class: "section" }, h("h2", {}, L("People", "Lidé")),
       h("p", { class: "sub" }, L("Knowing who asks lets agents use their name, calendar and language. A WhatsApp number or a key can be linked to a person.", "Když agent ví, kdo se ptá, může použít jeho jméno, kalendář a jazyk. K člověku jde přiřadit WhatsApp číslo nebo klíč.")),
-      h("div", { class: "modlist" }, users.map((u) => h("div", { class: "remrow" }, h("b", {}, u.name || u.id), h("span", { class: "hint" }, `${u.id} · ${u.lang ?? "–"}`), h("span")))),
+      h("div", { class: "modlist" }, users.map((u) => personRow(u, mods, devices))),
       h("form", { class: "panel form", onsubmit: (e) => { e.preventDefault(); guard(async () => { await api("PUT", `/v1/users/${encodeURIComponent(uId.value.trim())}`, { name: uName.value.trim(), lang: uLang.value }); render(); }, L("Saved", "Uloženo")); } },
         h("div", { class: "grid3" }, field("Id", uId), field(L("Name", "Jméno"), uName), field(L("Language", "Jazyk"), uLang)), h("div", { class: "row" }, h("button", { class: "primary" }, L("Add or update", "Přidat nebo upravit"))))),
     h("section", { class: "section" }, h("h2", {}, L("API keys", "API klíče")),

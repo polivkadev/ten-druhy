@@ -7,6 +7,7 @@ import { VERSION } from "./app.ts";
 import { createKey, listKeys, revokeKey, verifyKey, type Key } from "./auth.ts";
 import { route } from "./router.ts";
 import { announce } from "./announce.ts";
+import { createPairCode, listDevices, redeemPairCode, setDevicePush, PAIR_MINUTES } from "./devices.ts";
 import type { AgentConfig, Persona, Route, Rule } from "./types.ts";
 
 /** "/notifications/:kind" → regex + param names */
@@ -101,7 +102,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     let p = url.pathname.replace(/\/+$/, "") || "/";
     // The web apps call the API under their own path (/admin/api/…, /map/api/…), so a reverse proxy that
     // protects /admin and /map with a login (and lets /v1 through for machines) passes the user along.
-    const viaApp = p.match(/^\/(admin|map)\/api(\/.*)$/);
+    const viaApp = p.match(/^\/(admin|map|app)\/api(\/.*)$/);
     if (viaApp) p = `/v1${viaApp[2]}`;
     const m = req.method;
 
@@ -129,7 +130,7 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const to = who?.role === "channel" && app.settings.enabledModules().includes("house-map") ? "/map/" : "/admin/";
       return Response.redirect(new URL(to, req.url).toString(), 302);
     }
-    const web = p.match(/^\/(admin)(\/.*)?$/);
+    const web = p.match(/^\/(admin|app)(\/.*)?$/);
     if (web && m === "GET") {
       const rest = web[2] ?? "/";
       if (rest.includes("..")) throw new HttpError(404, "not found");
@@ -137,12 +138,25 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
       const file = Bun.file(new URL(`../web/${web[1]}${isPage ? "/index.html" : rest}`, import.meta.url));
       if (!(await file.exists())) throw new HttpError(404, "not found");
       // every start of the server gets new file links, so browsers and caches can't keep running old code
-      if (isPage) return new Response((await file.text()).replace(/(\/admin\/[\w.-]+\.(?:js|css))"/g, `$1?v=${BUILD}"`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
-      if (rest.endsWith(".js")) return new Response((await file.text()).replace(/from "(\/admin\/[\w.-]+\.js)"/g, `from "$1?v=${BUILD}"`), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
+      if (isPage) return new Response((await file.text()).replace(/(\/(?:admin|app)\/(?!sw\.js)[\w.-]+\.(?:js|css))"/g, `$1?v=${BUILD}"`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      if (rest.endsWith(".js")) return new Response((await file.text()).replace(/from "(\/(?:admin|app)\/[\w.-]+\.js)"/g, `from "$1?v=${BUILD}"`), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
+      if (rest.endsWith(".webmanifest")) return new Response(file, { headers: { "content-type": "application/manifest+json", "cache-control": "no-cache" } });
       return new Response(file, { headers: { "cache-control": "no-cache" } });
       throw new HttpError(404, "not found");
     }
     if (!p.startsWith("/v1/")) throw new HttpError(404, "not found");
+
+    // --- pairing an app: a code from the admin → this device's own key (no key needed to call it) ---
+    if (p === "/v1/pair" && m === "POST") {
+      const b = await body(req);
+      if (typeof b.code !== "string") throw new HttpError(400, "code is required");
+      const info = { platform: typeof b.platform === "string" ? b.platform.slice(0, 20) : undefined, model: typeof b.model === "string" ? b.model.slice(0, 60) : undefined };
+      const got = redeemPairCode(db, b.code, typeof b.name === "string" ? b.name : info.model ?? "app", info);
+      if (!got) { await Bun.sleep(1000); throw new HttpError(403, "that code is wrong or has expired"); }
+      const u = settings.user(got.user);
+      return json({ key: got.key, user: { id: got.user, name: u?.name ?? got.user, role: u?.role ?? null } }, 201);
+    }
+
     const key = auth(req);
 
     // --- Ten druhý as an MCP server, for setting it up from Claude Code and other agents (admin keys only) ---
@@ -152,6 +166,50 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     }
 
     if (p === "/v1/whoami" && m === "GET") return json({ role: key.role, channel: key.channel, user: key.user_id, name: key.name });
+
+    // --- the apps' own API: who am I, today, push registration, live events ---
+    if (p.startsWith("/v1/me")) {
+      const uid = key.user_id;
+      const u = settings.user(uid);
+      if (p === "/v1/me" && m === "GET") return json({ user: u ? { id: u.id, name: u.name, lang: u.lang ?? null, role: u.role ?? (key.role === "admin" ? "admin" : null) } : null, admin: key.role === "admin", device: key.name.startsWith("device:") ? key.name.slice(7) : null });
+      if (p === "/v1/me/today" && m === "GET") {
+        if (!settings.enabledModules().includes("house-map")) return json({});
+        const { todayFacts } = await import("./modules/house-map.ts");
+        return json(await todayFacts(key.role === "admin" || u?.role === "admin"));
+      }
+      if (p === "/v1/me/push" && (m === "PUT" || m === "DELETE")) {
+        if (!key.id) throw new HttpError(400, "push needs a paired device");
+        if (m === "DELETE") return json({ ok: setDevicePush(db, key.id, null) });
+        const b = await body(req);
+        const kind = b.kind === "web" ? "web" : "expo";
+        if (kind === "expo" && (typeof b.token !== "string" || !/^(Exponent|Expo)PushToken\[.+\]$/.test(b.token))) throw new HttpError(400, "expected an Expo push token");
+        if (kind === "web" && !isObj(b.token)) throw new HttpError(400, "expected a web push subscription");
+        return json({ ok: setDevicePush(db, key.id, { kind, token: b.token as string }) });
+      }
+      if (p === "/v1/me/devices" && m === "GET") return json(uid ? listDevices(db, uid) : []);
+      // the app's chat history (its own session)
+      if (p === "/v1/me/history" && m === "GET") {
+        const s = engine.getSession(`app:${url.searchParams.get("session") || uid || "default"}`) as { messages?: unknown[] } | null;
+        return json(s?.messages?.slice(-50) ?? []);
+      }
+    }
+    if (p === "/v1/events" && m === "GET") {
+      const uid = key.user_id;
+      let off = () => {};
+      const stream = new ReadableStream({
+        start(ctrl) {
+          const enc = new TextEncoder();
+          const send = (ev: string, data: unknown) => { try { ctrl.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { off(); } };
+          send("hello", { user: uid });
+          const unsub = app.events.on((e) => { if (e.user === uid || (e.user === null && key.role === "admin")) send(e.type, e); });
+          const ping = setInterval(() => send("ping", {}), 25_000);
+          off = () => { unsub(); clearInterval(ping); };
+          req.signal.addEventListener("abort", () => { off(); try { ctrl.close(); } catch { /* closed */ } });
+        },
+        cancel() { off(); },
+      });
+      return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache", "x-accel-buffering": "no" } });
+    }
 
     // --- personal preferences of the web apps (UI language…), stored per user ---
     if (p === "/v1/prefs") {
@@ -319,8 +377,27 @@ export function makeHandler(app: App, opts: { adminKey?: string } = {}) {
     if (usr && m === "PUT") {
       const b = await body(req);
       if (typeof b.name !== "string") throw new HttpError(400, "name is required");
-      settings.upsertUser({ id: usr[1], name: b.name, lang: typeof b.lang === "string" ? b.lang : undefined });
+      if (b.role !== undefined && !["admin", "adult", "child", "guest"].includes(String(b.role))) throw new HttpError(400, "role must be admin, adult, child or guest");
+      if (b.scope !== undefined && b.scope !== null && !isObj(b.scope)) throw new HttpError(400, "scope must be an object: {tools, deny, handoff}");
+      settings.upsertUser({ id: usr[1], name: b.name, lang: typeof b.lang === "string" ? b.lang : undefined,
+        role: b.role as never, scope: b.scope === null ? {} : b.scope as never });
       return json({ ok: true });
+    }
+
+    // --- devices: pairing codes for the apps, the list, revoking ---
+    if (p === "/v1/devices" && m === "GET") return json(listDevices(db));
+    if (p === "/v1/devices/pair" && m === "POST") {
+      const b = await body(req);
+      if (typeof b.user !== "string" || !settings.user(b.user)) throw new HttpError(400, "user must be an existing user id");
+      const { code, expires } = createPairCode(db, b.user);
+      const base = String(settings.get("publicUrl", "") || req.headers.get("x-forwarded-proto") && req.headers.get("x-forwarded-host") && `${req.headers.get("x-forwarded-proto")}://${req.headers.get("x-forwarded-host")}` || url.origin).replace(/\/$/, "");
+      // the QR code carries the server and the code; the app (or the web app's /app/pair page) reads both
+      return json({ code, expires, minutes: PAIR_MINUTES, server: base, link: `${base}/app/#pair=${code}`, qr: `tendruhy://pair?server=${encodeURIComponent(base)}&code=${code}` }, 201);
+    }
+    const dev = p.match(/^\/v1\/devices\/(\d+)$/);
+    if (dev && m === "DELETE") {
+      const ok = listDevices(db).some((d) => d.id === Number(dev[1])) && revokeKey(db, Number(dev[1]));
+      return json({ ok });
     }
 
     // --- API keys ---

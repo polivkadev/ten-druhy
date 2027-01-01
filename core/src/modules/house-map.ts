@@ -176,6 +176,9 @@ const evLastDay = (e: Ev) => {
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
 let summaryCache: { key: string; text: string; at: number } | null = null;
 
+/** The "today" facts for the apps (GET /v1/me/today) */
+export const todayFacts = (isAdmin: boolean) => buildToday(isAdmin, app!.registry.config(app!.registry.get("house-map")!));
+
 async function buildToday(isAdmin: boolean, config: Record<string, unknown>) {
   const now = new Date(), today = localDay(), tomorrow = plusDays(1), hour = now.getHours();
   const evening = hour >= Number(config.eveningFrom ?? 17);

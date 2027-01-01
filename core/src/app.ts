@@ -27,13 +27,23 @@ import schoolOnline from "./modules/school-online.ts";
 import away from "./modules/away.ts";
 import bell from "./modules/bell.ts";
 import chores from "./modules/chores.ts";
+import push from "./modules/push.ts";
+import health from "./modules/health.ts";
 import type { AgentConfig, Persona, Rule } from "./types.ts";
 
 export const VERSION = "0.1.0";
-export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch, homelab, packages, schoolLunch, schoolOnline, away, bell, chores];
+export const BUILTIN = [clock, demoHouse, demoAi, geminiModule, anthropicModule, openaiModule, homeAssistant, notifications, claudeCode, endpoints, whatsapp, houseMap, customTools, reminders, speechHlas, webSearch, homelab, packages, schoolLunch, schoolOnline, away, bell, chores, push, health];
+
+/** Something that happened for a person: apps get it live (GET /v1/events) and as a push when they're not open */
+export interface AppEvent { user: string | null; type: "answer" | "notice" | "alert" | "today"; title?: string; text?: string; data?: Record<string, unknown> }
+export class Events {
+  private fns = new Set<(e: AppEvent) => void>();
+  on(fn: (e: AppEvent) => void) { this.fns.add(fn); return () => this.fns.delete(fn); }
+  emit(e: AppEvent) { for (const f of this.fns) { try { f(e); } catch (err) { console.error("event listener", err); } } }
+}
 
 /** store(moduleId): the module's own records in SQLite (state, not settings: not in backups) */
-export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[]; store(module: string): Store }
+export interface App { db: DB; settings: Settings; registry: Registry; engine: Engine; plugins: string[]; store(module: string): Store; events: Events }
 
 export async function createApp(opts: { db?: string; plugins?: string; demo?: boolean } = {}): Promise<App> {
   const path = opts.db ?? process.env.TD_DB ?? "data/ten-druhy.db";
@@ -45,8 +55,12 @@ export async function createApp(opts: { db?: string; plugins?: string; demo?: bo
   const plugins = await registry.loadPlugins(opts.plugins ?? process.env.TD_PLUGINS_DIR);
   if (!settings.get("seeded", false)) seed(settings, opts.demo ?? process.env.TD_DEMO === "1");
   const stores = new Map<string, Store>();
-  const app: App = { db, settings, registry, engine: new Engine(db, settings, registry), plugins,
+  const app: App = { db, settings, registry, engine: new Engine(db, settings, registry), plugins, events: new Events(),
     store: (m) => { if (!stores.has(m)) stores.set(m, new Store(db, m)); return stores.get(m)!; } };
+  // late answers to the apps go out as events (live stream, and push from the push module)
+  app.engine.listeners.add((p) => {
+    if (p.channel === "app" && p.answer) app.events.emit({ user: (p.user as string) ?? null, type: "answer", text: String(p.answer), data: { turnId: p.turnId, sessionId: p.sessionId } });
+  });
   for (const m of registry.list()) await m.init?.(app);
   return app;
 }

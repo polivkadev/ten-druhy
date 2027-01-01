@@ -31,6 +31,10 @@ export function openDb(path: string): DB {
   db.exec(STORE_SCHEMA);
   // columns added after 0.1.0
   for (const col of ["callback TEXT", "context TEXT"]) { try { db.exec(`ALTER TABLE turns ADD COLUMN ${col}`); } catch { /* exists */ } }
+  // roles and tool scopes per person; paired devices (apps) are API keys with device info
+  for (const col of ["role TEXT", "scope TEXT"]) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch { /* exists */ } }
+  try { db.exec("ALTER TABLE api_keys ADD COLUMN device TEXT"); } catch { /* exists */ }
+  db.exec("CREATE TABLE IF NOT EXISTS pair_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, created TEXT NOT NULL, expires TEXT NOT NULL)");
   return db;
 }
 
