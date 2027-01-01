@@ -138,10 +138,26 @@ async function start(config: Record<string, unknown>) {
     console.warn(`whatsapp: ${status}`);
     return;
   }
-  const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } = baileys;
+  const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage, makeCacheableSignalKeyStore } = baileys;
   const { state, saveCreds } = await useMultiFileAuthState(String(config.authDir || "data/whatsapp-auth"));
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-  sock = makeWASocket({ auth: state, ...(version ? { version } : {}), markOnlineOnConnect: false, syncFullHistory: false });
+  // When a phone can't decrypt a message ("Waiting for this message"), it asks for it again: keep what we sent so
+  // the retry can be answered (kept in the store, so it works after a restart too), and count retries per message.
+  const st = app!.store("whatsapp");
+  const retries = new Map<string, unknown>();
+  const msgRetryCounterCache = { get: (k: string) => retries.get(k), set: (k: string, v: unknown) => { retries.set(k, v); if (retries.size > 500) retries.delete(retries.keys().next().value!); }, del: (k: string) => { retries.delete(k); }, flushAll: () => retries.clear() };
+  sock = makeWASocket({
+    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys) : state.keys },
+    ...(version ? { version } : {}), markOnlineOnConnect: false, syncFullHistory: false,
+    msgRetryCounterCache,
+    getMessage: async (key: { id?: string }) => (key.id ? st.get("sent", key.id) : null) ?? undefined,
+  });
+  const rawSend = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (jid: string, content: unknown, opts?: unknown) => {
+    const sent = await rawSend(jid, content, opts);
+    if (sent?.key?.id && sent.message) { st.put("sent", sent.key.id, sent.message); st.prune("sent", { keep: 300 }); }
+    return sent;
+  };
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("connection.update", (u: any) => {
     if (u.qr) { qr = u.qr; status = "waiting for the QR code to be scanned"; }
