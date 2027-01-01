@@ -30,8 +30,8 @@ describe("scopes", () => {
     expect(inScope({ tools: ["module:clock"] }, "x", "house")).toBe(false);
   });
   test("role and scope are stored and survive a name change", () => {
-    app.settings.upsertUser({ id: "anna", name: "Niky" });
-    expect(app.settings.user("anna")).toEqual({ id: "anna", name: "Niky", role: "adult", scope: { deny: ["module:homelab"], handoff: false } });
+    app.settings.upsertUser({ id: "anna", name: "Ania" });
+    expect(app.settings.user("anna")).toEqual({ id: "anna", name: "Ania", role: "adult", scope: { deny: ["module:homelab"], handoff: false } });
   });
 });
 

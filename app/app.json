@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Ten druhý",
+    "slug": "ten-druhy",
+    "scheme": "tendruhy",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.polivka.tendruhy"
+    },
+    "android": {
+      "package": "dev.polivka.tendruhy",
+      "adaptiveIcon": {
+        "backgroundColor": "#2f6b5a",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      ["expo-notifications", { "color": "#2f6b5a" }],
+      ["expo-camera", { "cameraPermission": "Ten druhý uses the camera to scan the pairing QR code." }],
+      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 160, "backgroundColor": "#eef1ec", "dark": { "backgroundColor": "#141a17" } }]
+    ]
+  }
+}
